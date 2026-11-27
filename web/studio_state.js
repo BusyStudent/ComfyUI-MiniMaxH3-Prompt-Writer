@@ -3,7 +3,7 @@ export const EXTERNAL_SERVER_STORAGE_KEY = "h3ps-external-llama-server-v1";
 export const OLLAMA_MODEL_STORAGE_KEY = "h3ps-ollama-model-v1";
 export const OLLAMA_HOST_STORAGE_KEY = "h3ps-ollama-host-v1";
 export const OLLAMA_ENDPOINT_MODELS_STORAGE_KEY = "h3ps-ollama-endpoint-models-v1";
-export const DEFAULT_OLLAMA_HOST = "http://127.0.0.1:11434";
+export const DEFAULT_OLLAMA_HOST = "http://127.0.0.1:11435";
 export const API_PROVIDER_STORAGE_KEY = "h3ps-api-provider-v1";
 export const USER_PREFERENCES_STORAGE_KEY = "h3ps-preferences-v1";
 export const MODE_DRAFTS_STORAGE_KEY = "h3ps-mode-drafts-v1";
@@ -198,7 +198,7 @@ export function saveApiProviderConfig(storage, config) {
 
 export function normalizeOllamaHost(value) {
   const host = typeof value === "string" ? value.trim().replace(/\/+$/, "") : "";
-  if (/^http:\/\/(localhost|\[::1\])(?::11434)?$/i.test(host)) return DEFAULT_OLLAMA_HOST;
+  if (/^http:\/\/(localhost|\[::1\])(?::11435)?$/i.test(host)) return DEFAULT_OLLAMA_HOST;
   return host || DEFAULT_OLLAMA_HOST;
 }
 
@@ -427,6 +427,14 @@ export function buildLyricsRefinePayload(state, {
 export function createStudioState({ sessionId, storage = globalThis.localStorage }) {
   const preferences = loadUserPreferences(storage);
   const ollamaHost = loadOllamaHost(storage);
+  const savedOllamaModel = loadOllamaModel(storage, ollamaHost);
+  if (ollamaHost === DEFAULT_OLLAMA_HOST && !storage?.getItem("h3ps-qwen38-default-v1")) {
+    if (!savedOllamaModel || savedOllamaModel === "qwen3-vl:8b-instruct") {
+      saveOllamaModel(storage, "qwen3.8:27b", ollamaHost);
+    }
+    storage?.setItem("h3ps-qwen38-default-v1", "true");
+  }
+  const ollamaModelName = loadOllamaModel(storage, ollamaHost);
   return {
     mode: preferences?.mode || "Reference",
     lastVideoMode: preferences?.mode && preferences.mode !== "Music3" ? preferences.mode : "Reference",
@@ -439,7 +447,8 @@ export function createStudioState({ sessionId, storage = globalThis.localStorage
     generationBudget: "auto",
     generationBudgetTokens: null,
     reasoningEffort: "auto",
-    thinking: false,
+    thinking: (preferences?.active_provider || "ollama") === "ollama"
+      && ollamaHost === DEFAULT_OLLAMA_HOST && ollamaModelName === "qwen3.8:27b",
     keepModelLoaded: false,
     vramHandoff: preferences?.vram_handoff === true,
     settingsProvider: preferences?.active_provider || "ollama",
@@ -489,7 +498,7 @@ export function createStudioState({ sessionId, storage = globalThis.localStorage
     externalServerError: null,
     ollamaStatus: null,
     ollamaHost,
-    ollamaModelName: loadOllamaModel(storage, ollamaHost),
+    ollamaModelName,
     ollamaError: null,
     ollamaPollTimer: null,
     ollamaRefreshBusy: false,

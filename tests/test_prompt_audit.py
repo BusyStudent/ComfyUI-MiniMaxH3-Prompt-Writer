@@ -102,6 +102,33 @@ class PromptAuditTests(unittest.TestCase):
         self.assertTrue(result["missing_shot_marker"])
         self.assertTrue(result["repair_required"])
 
+    def test_inline_shot_after_visual_style_is_not_missing(self):
+        prompt = reference_prompt(340).replace(
+            "detailed_description:\n[Shot 1]",
+            "detailed_description:\n2D anime-style animation. [Shot 1]",
+        )
+        result = audit_prompt(prompt)
+        self.assertFalse(result["missing_shot_marker"])
+        self.assertFalse(result["repair_required"])
+
+    def test_shot_reference_in_retention_does_not_replace_description_marker(self):
+        prompt = reference_prompt(340).replace(
+            "<Subject 1>: fully_preserved.",
+            "<Subject 1> (appears in [Shot 1]): fully_preserved.",
+        ).replace("detailed_description:\n[Shot 1] ", "detailed_description:\n")
+        result = audit_prompt(prompt)
+        self.assertTrue(result["missing_shot_marker"])
+
+    def test_inline_shot_does_not_hide_missing_dialogue_speaker(self):
+        prompt = reference_prompt(340).replace(
+            "detailed_description:\n[Shot 1]",
+            "detailed_description:\n2D animation. [Shot 1] She says <d>[Chinese] 你好啊</d>.",
+        )
+        result = audit_prompt(prompt)
+        self.assertFalse(result["missing_shot_marker"])
+        self.assertTrue(result["missing_dialogue_source"])
+        self.assertTrue(result["repair_required"])
+
 
 if __name__ == "__main__":
     unittest.main()

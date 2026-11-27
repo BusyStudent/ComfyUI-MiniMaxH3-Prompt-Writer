@@ -10,6 +10,55 @@ def dialogue_lines(text: str) -> list[str]:
     return [value.strip() for value in re.findall(r"(?is)<d>.*?</d>", text)]
 
 
+def normalize_reference_dialogue(prompt: str, mode: str) -> str:
+    """Keep repeated dialogue in reference summaries as quoted text, not another utterance."""
+    if mode != "Reference":
+        return prompt
+    description = re.search(r"(?ims)^detailed_description\s*:\s*(.*?)^overall_soundscape\s*:", prompt)
+    if not description:
+        return prompt
+    before, after = prompt[:description.start(1)], prompt[description.end(1):]
+    for dialogue in dialogue_lines(description.group(1)):
+        quoted = re.sub(r"(?is)^<d>\s*(?:\[[^]]+\]\s*)?(.*?)</d>$", r'“\1”', dialogue)
+        before, after = before.replace(dialogue, quoted), after.replace(dialogue, quoted)
+    return before + description.group(1) + after
+
+
+def normalize_single_speaker(prompt: str, mode: str) -> str:
+    """Label one unambiguous existing utterance without asking the LLM to rewrite it."""
+    if mode != "Reference" or len(dialogue_lines(prompt)) != 1:
+        return prompt
+    if re.search(r"\(S\d+|<Audio\s+\d+>", prompt, re.IGNORECASE):
+        return prompt
+    definitions = re.search(r"(?ims)^subject_definitions\s*:(.*?)^summary\s*:", prompt)
+    description = re.search(r"(?ims)^detailed_description\s*:\s*(.*?)^overall_soundscape\s*:", prompt)
+    if not definitions or not description:
+        return prompt
+    subjects = set(re.findall(r"(?im)^\s*<Subject\s+(\d+)>", definitions.group(1)))
+    if len(subjects) != 1:
+        return prompt
+    text = description.group(1)
+    dialogue = re.search(r"<d>", text, re.IGNORECASE)
+    if not dialogue:
+        return prompt
+    prefix = text[:dialogue.start()]
+    verb = re.search(
+        r"\b(says?|asks?|replies|whispers?|shouts?|sings?|exclaims?|answers?|speaks?)\b[^.!?\n<>]*$",
+        prefix, re.IGNORECASE,
+    )
+    if not verb:
+        return prompt
+    subject = next(iter(subjects))
+    speaker = re.search(
+        rf"(?:\b(?:she|he|it)\b|<Subject\s+{re.escape(subject)}>)[^.!?\n<>]{{0,240}}$",
+        prefix[:verb.start()], re.IGNORECASE,
+    )
+    if not speaker:
+        return prompt
+    position = description.start(1) + verb.start()
+    return prompt[:position] + "(S1) " + prompt[position:]
+
+
 def unexpected_audio_task(task_label: str | None, expected_tags: set[str]) -> bool:
     if any(tag.startswith("<Audio ") for tag in expected_tags):
         return False

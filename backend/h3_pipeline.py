@@ -19,6 +19,8 @@ from .prompt_repair import (
     explicit_constraint_violations,
     multimodal_repair_messages,
     narrow_repair_messages,
+    normalize_reference_dialogue,
+    normalize_single_speaker,
     unexpected_audio_task,
 )
 from .references import ReferencePolicy, reference_policy, reference_tags
@@ -350,6 +352,8 @@ def run_h3_pipeline(
                 "media_processing_seconds": round(media_processing_seconds, 3), **media_metrics,
                 "thinking_fallback": False, "format_repair_attempted": False,
                 "primary_finish_reason": primary_finish_reason, "seed": seed}
+    prompt = normalize_reference_dialogue(prompt, assembled["input"]["mode"])
+    prompt = normalize_single_speaker(prompt, assembled["input"]["mode"])
     initial_audit, reference_policy_value, intent_text, duration_seconds, camera_structure_allowed = _audit(
         prompt,
         assembled,
@@ -418,6 +422,8 @@ def run_h3_pipeline(
             thinking=False,
             qwen_reasoning_contract=qwen_reasoning_contract,
         )
+        repaired = normalize_reference_dialogue(repaired, assembled["input"]["mode"])
+        repaired = normalize_single_speaker(repaired, assembled["input"]["mode"])
         repaired_audit = audit_prompt(
             repaired,
             assembled["input"]["mode"],

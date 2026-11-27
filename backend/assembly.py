@@ -128,7 +128,7 @@ def _final_contract(mode: str, task_text: str) -> str:
         return (
             f"Final grounding check: {mode_rule} "
             "If the brief does not explicitly request non-diegetic music, return N/A for non_diegetic_music. "
-            "Return only the complete final MiniMax H3 prompt."
+            "Mandatory output syntax: use exactly integrated_multimodal_description:, overall_soundscape:, and non_diegetic_music: in that order. Start the first field with [Shot 1], even for one continuous shot. Put the visual medium inside that field, never in place of a field name. If the brief specifies felt-puppet animation, write Needle-felted puppet animation after [Shot 1] and do not label it Live-action. Every character dialogue needs an explicit speaker ID immediately before the speaking action, for example: the scholar (S1) says <d>[Chinese] ORIGINAL WORDS</d>. Use (S1) for the only speaker; copy supplied dialogue exactly. Return only the complete final MiniMax H3 prompt."
         )
     explicit_edit = bool(re.search(
         r"\b(?:edit(?:ing)?|continue|continuation|extend|remix|re-cut)\b.{0,40}\bvideo\b|\bvideo\s+editing\b",
@@ -157,7 +157,7 @@ def _final_contract(mode: str, task_text: str) -> str:
         "If the brief does not explicitly request music, non_diegetic_music must be N/A. "
         "Use the official detail budget for grounded target composition, placement, lighting, atmosphere, camera treatment, "
         "supported action progression, and reference application; never pad solely to reach a word count. Return only the complete "
-        "prompt with all six required sections in the official order and no commentary outside the prompt."
+        "prompt with all six required sections in the official order and no commentary outside the prompt. Mandatory output syntax: subject_definitions:, summary:, retention_analysis:, detailed_description:, overall_soundscape:, non_diegetic_music:. Inside detailed_description, first state the visual medium, then start a new line with the literal marker [Shot 1] before the opening composition, even for one continuous static shot. For felt-puppet briefs the medium is Needle-felted puppet animation, never Live-action. Every spoken line needs a stable speaker ID immediately before the speaking action, for example: <Subject 1> (S1) says <d>[Chinese] ORIGINAL WORDS</d>. Assign IDs in first-speaking order and reuse them; copy supplied dialogue exactly. Silent characters have no speaker ID. Preserve identity, wardrobe and visual style while allowing the requested action to change posture; do not claim the original pose is unchanged when the subject crouches, sits, walks or otherwise changes pose."
     )
 
 

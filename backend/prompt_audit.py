@@ -90,7 +90,7 @@ def audit_prompt(
         detailed = prompt[detailed_match.end():end]
     detailed_for_count = re.sub(r"\[Shot\s+\d+\]", "", detailed, flags=re.IGNORECASE)
     detailed_words = len(re.findall(r"[A-Za-z]+(?:[-'][A-Za-z]+)*", detailed_for_count))
-    has_shot_marker = bool(re.search(r"(?im)^\s*\[Shot\s+1\]", detailed))
+    has_shot_marker = bool(re.search(r"\[Shot\s+1\]", detailed, re.IGNORECASE))
 
     summary_match = positions.get("summary")
     task_label = None

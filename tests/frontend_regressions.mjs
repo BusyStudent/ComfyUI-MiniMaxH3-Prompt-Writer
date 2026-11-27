@@ -638,6 +638,7 @@ test("studio restores safe preferences but not transient lifecycle state", () =>
       ollama_context_profile: "standard",
     }),
   });
+  saveOllamaModel(storage, "gemma4:27b");
   const state = createStudioState({ sessionId: "11111111-2222-4333-8444-555555555555", storage });
   assert.equal(state.mode, "FL2VA");
   assert.equal(state.durationSeconds, 7);
@@ -655,6 +656,7 @@ test("studio restores safe preferences but not transient lifecycle state", () =>
   assert.equal(state.theme, "light");
   assert.equal(state.interfaceSize, "120");
   assert.equal(state.ollamaContextProfile, undefined);
+  assert.equal(state.ollamaModelName, "gemma4:27b");
   assert.equal(state.keepModelLoaded, false);
   assert.equal(state.thinking, false);
   assert.equal(state.selectedModel, null);
@@ -665,6 +667,9 @@ test("a clean first run defaults to Ollama while saved provider preferences rema
   const clean = createStudioState({ sessionId: "clean", storage: memoryStorage() });
   assert.equal(clean.settingsProvider, "ollama");
   assert.equal(clean.preferredProvider, "ollama");
+  assert.equal(clean.ollamaHost, "http://127.0.0.1:11435");
+  assert.equal(clean.ollamaModelName, "qwen3.8:27b");
+  assert.equal(clean.thinking, true);
   assert.equal(clean.vramHandoff, false);
   assert.equal(clean.theme, "dark");
   assert.equal(clean.interfaceSize, "100");

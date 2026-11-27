@@ -691,6 +691,33 @@ class GenerationCharacterizationTests(unittest.TestCase):
         self.assertFalse(result["format_repair_multimodal"])
         self.assertEqual(len(backend.chat_handler.calls), 1)
 
+    def test_single_actor_dialogue_is_labeled_without_a_second_completion(self):
+        original = reference_prompt(340).replace(
+            "[Shot 1] ",
+            "2D animation. [Shot 1] She crouches and says <d>[Chinese] 你好啊</d>. ",
+        )
+        backend = _CharacterizedBackend([response(original, prompt_tokens=20, completion_tokens=30)])
+        assembled = {
+            "messages": [
+                {"role": "system", "content": "reference guide"},
+                {"role": "user", "content": "Use <Picture 1> for the only character."},
+            ],
+            "media_inputs": [],
+            "input": {
+                "mode": "Reference", "duration_seconds": 10,
+                "creative_brief": "Use <Picture 1> for the only character.",
+                "media_manifest": reference_manifest("<Picture 1>"),
+            },
+        }
+        result = backend.generate(
+            model_info(), assembled, "characterization-session",
+            thinking=False, seed=7, unload_after=False, runtime_plan=runtime_plan(),
+        )
+        self.assertEqual(result["prompt"], original.replace("says <d>", "(S1) says <d>"))
+        self.assertTrue(result["prompt_audit"]["official_format_pass"])
+        self.assertFalse(result["format_repair_attempted"])
+        self.assertEqual(len(backend.chat_handler.calls), 1)
+
     def test_manual_generation_budget_also_caps_reference_repair(self):
         initial = reference_prompt(340, include_soundscape=False)
         repaired = reference_prompt(340)

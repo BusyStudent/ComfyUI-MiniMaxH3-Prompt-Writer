@@ -1,3 +1,4 @@
+import { localizeChinese } from "./locale_zh.js";
 import { referenceTextRemapper } from "./reference_labels.js";
 import { draftFile, draftFilename, parseDraft } from "./draft_files.js";
 import { createDesktopNotifications } from "./desktop_notifications.js";
@@ -234,7 +235,7 @@ function syncOutputLengthMeta() {
   if (!studio) return;
   const output = studio.root.querySelector("[data-output]");
   const meta = studio.root.querySelector(".h3ps-editor-meta span:last-child");
-  const suffix = meta.textContent.replace(/^[\d,.]+ (?:chars|characters)(?: · [\d,.]+ words)?(?: · )?/i, "");
+  const suffix = meta.textContent.replace(/^[\d,.]+ (?:chars|characters|字符)(?: · [\d,.]+ (?:words|词))?(?: · )?/i, "");
   meta.textContent = `${promptLengthMeta(output.value)}${suffix ? ` · ${suffix}` : ""}`;
 }
 
@@ -3335,6 +3336,7 @@ function createStudio() {
 
     <div class="h3ps-toast" role="status" aria-live="polite" aria-atomic="true" data-h3ps-toast><span class="h3ps-toast-icon">${icon("info", 17)}</span><span><strong data-toast-title>Notice</strong><span data-toast-message></span><button type="button" class="h3ps-toast-action" data-toast-action hidden></button><details data-toast-details hidden><summary>Technical details</summary><pre></pre></details></span></div>`;
   document.body.appendChild(root);
+  localizeChinese(root);
 
   studio = { root, ...createStudioState({ sessionId: createSessionId(), storage: localStorage }) };
   root.querySelector("[data-comfy-memory-action]").hidden = !HOST_CAPABILITIES.comfyMemory;
@@ -3934,6 +3936,7 @@ async function openFloatingMedia() {
             isCurrentMedia: snapshot => workflowMediaSnapshot(current.assets.find(asset => asset.id === snapshot.id))?.url === snapshot.url,
             materialize: createMediaMaterializer((...args) => api.fetchApi(...args)) }),
         });
+        localizeChinese(document.querySelector(".h3ps-media-float"));
       }).finally(() => { current.floatingMediaPending = null; });
       await current.floatingMediaPending;
     }
@@ -4049,8 +4052,8 @@ function installLauncher() {
   launcher.className = "h3ps-floating-launcher";
   launcher.dataset.h3psLauncher = "true";
   launcher.dataset.h3psLauncherVersion = LAUNCHER_SCHEMA_VERSION;
-  launcher.setAttribute("aria-label", "Open H3 Prompt Writer");
-  launcher.title = "Open H3 Prompt Writer · drag to move";
+  launcher.setAttribute("aria-label", "打开 H3 提示词助手");
+  launcher.title = "打开 H3 提示词助手 · 拖动可移动";
   const launcherIcon = new URL("./assets/h3-prompt-writer-launcher.svg", import.meta.url).href;
   launcher.innerHTML = `<img src="${launcherIcon}" alt="H3 Prompt Writer">`;
   document.body.appendChild(launcher);
@@ -4192,15 +4195,15 @@ app.registerExtension({
   name: EXTENSION_NAME,
   settings: [{
     id: HIDE_LAUNCHER_SETTING,
-    name: "Hide H3 button",
+    name: "隐藏 H3 悬浮按钮",
     type: "boolean",
     defaultValue: false,
     onChange: onLauncherVisibilityChange,
   }],
   beforeConfigureGraph() { workflowRevision++; },
-  commands: [{ id: "h3-prompt-studio.open", label: "Open H3 Prompt Writer", function: openStudio },
-    { id: "h3-prompt-studio.media", label: "Prompt Writer media over workflow", function: openFloatingMedia }],
-  menuCommands: [{ path: ["Extensions", "H3 Prompt Writer"], commands: ["h3-prompt-studio.open", "h3-prompt-studio.media"] }],
+  commands: [{ id: "h3-prompt-studio.open", label: "打开 H3 提示词助手", function: openStudio },
+    { id: "h3-prompt-studio.media", label: "在工作流上方打开素材面板", function: openFloatingMedia }],
+  menuCommands: [{ path: ["Extensions", "H3 提示词助手"], commands: ["h3-prompt-studio.open", "h3-prompt-studio.media"] }],
   async setup() {
     injectStyles();
     installVramHandoff(app, {
