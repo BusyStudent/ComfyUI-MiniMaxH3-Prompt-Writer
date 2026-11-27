@@ -474,6 +474,7 @@ export function createStudioState({ sessionId, storage = globalThis.localStorage
     ollamaAddModelOpen: false,
     promptResidency: { direct: null, ollama: [] },
     activeRequestFamily: null,
+    activeRequestServerKind: null,
     activeRequestModelId: null,
     activeRequestOllamaHost: null,
     requestBusy: false,

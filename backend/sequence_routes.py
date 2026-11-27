@@ -134,7 +134,10 @@ async def run_sequence(body, services, emit):
     finally:
         primary_error = sys.exc_info()[1]
         try:
-            if backend is not None and body.get("unload_after", True):
+            strata_cancelled = (
+                backend is not None and model.get("server_kind") == "strata" and backend.cancel_event.is_set()
+            )
+            if backend is not None and (body.get("unload_after", True) or strata_cancelled):
                 # Provider-specific argument signatures remain infrastructure, not chunk semantics.
                 family = model["family"]
                 if family == "gguf":
@@ -142,9 +145,7 @@ async def run_sequence(body, services, emit):
                 elif family == "ollama":
                     await services._run_thread_worker(backend.unload, model.get("remote_model"), model.get("endpoint"))
                 elif family == "external" and model.get("lifecycle_supported"):
-                    # Router cancellation already runs its ownership-aware cleanup.
-                    owned = any(t["model_id"] == model["id"] and t.get("writer_owned") for t in backend.router.snapshot()["targets"])
-                    if owned:
+                    if backend.router.owns(model["id"]):
                         await services._run_thread_worker(backend.unload, model["id"])
         except Exception as cleanup_error:
             logging.getLogger(__name__).warning("Sequence runtime cleanup failed: %s", cleanup_error)

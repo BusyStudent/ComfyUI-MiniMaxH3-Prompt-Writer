@@ -436,7 +436,7 @@ async def _prepare_generation_runtime(
 def _model_error_status(error: ModelError) -> int:
     if error.code == "MODEL_NOT_FOUND":
         return 404
-    if error.code == "INSUFFICIENT_FREE_VRAM":
+    if error.code in {"INSUFFICIENT_FREE_VRAM", "STRATA_BUSY"}:
         return 409
     if error.code in {
         "EXTERNAL_SERVER_UNAVAILABLE",
@@ -864,7 +864,7 @@ async def unload(request: web.Request) -> web.Response:
             _propagate_worker_cancellation(cancellation)
             return web.json_response({"unload_requested": True, "deferred": False})
         except ModelError as error:
-            return _error(error.code, error.message, status=502, details=error.details)
+            return _error(error.code, error.message, status=409 if error.code == "STRATA_BUSY" else 502, details=error.details)
     if active_same_target:
         request_unload = getattr(backend, "request_unload", None)
         if callable(request_unload):

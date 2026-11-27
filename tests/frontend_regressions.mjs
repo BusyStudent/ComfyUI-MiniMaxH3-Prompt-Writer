@@ -367,6 +367,39 @@ test("VRAM handoff shares preparation without replacing native Queue semantics",
   assert.equal(order.at(-1), "queue:6");
 });
 
+test("Auto VRAM blocks ComfyUI Queue when Strata release fails or times out", async () => {
+  const calls = [];
+  const failures = [];
+  const app = { async queuePrompt(value) { calls.push(value); return true; } };
+  const handlers = {
+    isEnabled: () => true,
+    onError: (error, blocked) => failures.push([error.code, blocked]),
+  };
+  installVramHandoff(app, {
+    ...handlers,
+    beforeQueue: async (_signal, requireRelease) => {
+      requireRelease();
+      throw Object.assign(new Error("Strata is busy"), { code: "STRATA_BUSY" });
+    },
+  });
+  assert.deepEqual(await Promise.all([app.queuePrompt(1), app.queuePrompt(2)]), [false, false]);
+  assert.deepEqual(failures, [["STRATA_BUSY", true]]);
+
+  installVramHandoff(app, {
+    ...handlers,
+    shouldBlockQueue: () => true,
+    timeoutMs: 5,
+    beforeQueue: () => new Promise(() => {}),
+  });
+  assert.equal(await app.queuePrompt(3), false);
+  assert.deepEqual(failures.at(-1), ["WRITER_HANDOFF_TIMEOUT", true]);
+  assert.deepEqual(calls, []);
+
+  installVramHandoff(app, { ...handlers, shouldBlockQueue: () => true, beforeQueue: async () => {} });
+  assert.equal(await app.queuePrompt(4), true);
+  assert.deepEqual(calls, [4]);
+});
+
 test("Queue invalidates Writer attempts synchronously and tracked requests remain awaitable", async () => {
   const coordinator = createVramHandoffCoordinator();
   const token = coordinator.beginWriterAttempt();
@@ -1047,13 +1080,14 @@ test("External llama.cpp offers capability-driven two-way Auto VRAM", () => {
   assert.match(mainSource, /\["gguf", "external"\]\.includes\(model\?\.family\)/);
   assert.match(AUTO_VRAM_TOOLTIP, /lifecycle-capable External llama\.cpp routers/);
 
-  const queueHandoffStart = mainSource.indexOf("async function unloadWriterModelsBeforeQueue(signal)");
+  const queueHandoffStart = mainSource.indexOf("async function unloadWriterModelsBeforeQueue(signal, requireRelease)");
   const queueHandoffEnd = mainSource.indexOf("\nfunction showVramHandoffQueueError", queueHandoffStart);
   assert.ok(queueHandoffStart >= 0 && queueHandoffEnd > queueHandoffStart);
   const queueHandoffSource = mainSource.slice(queueHandoffStart, queueHandoffEnd);
   assert.match(queueHandoffSource, /activeFamily === "gguf"/);
   assert.match(queueHandoffSource, /activeFamily === "ollama"/);
-  assert.match(queueHandoffSource, /activeFamily === "external" && studio\?\.selectedModel\?\.lifecycle_supported/);
+  assert.match(queueHandoffSource, /activeFamily === "external"/);
+  assert.match(queueHandoffSource, /studio\?\.selectedModel\?\.lifecycle_supported/);
 });
 
 test("verified router manual Unload stays visible across residency refreshes",()=>{
@@ -1080,6 +1114,27 @@ test("External queue handoff waits for exact unloaded status and fails closed on
   await assert.rejects(()=>unloadWriterModels({
     getStatus:async()=>status('loaded'),unloadModel:async()=>({unload_requested:false}),
   }),error=>error.code==='WRITER_UNLOAD_FAILED');
+});
+
+test("Auto VRAM waits for an active Strata Writer request even before the model loads", async () => {
+  const id = "external::strata::local::qwen";
+  const status = active => ({
+    active_request_id: active ? "request" : null,
+    selected_model_id: active ? id : null,
+    prompt_residency: {
+      external: { targets: [{ model_id: id, server_kind: "strata", state: "unloaded", writer_owned: false }] },
+    },
+  });
+  const samples = [status(true), status(true), status(false)];
+  const calls = [];
+  const targets = await unloadWriterModels({
+    getStatus: async () => samples.shift(),
+    unloadModel: async target => { calls.push(target); return { unload_requested: true, deferred: true }; },
+    sleep: async () => {},
+  });
+  assert.deepEqual(targets, [{ family: "external", model_id: id }]);
+  assert.deepEqual(calls, targets);
+  assert.equal(samples.length, 0);
 });
 
 test("text-only Direct models expose T2VA and Music3", () => {

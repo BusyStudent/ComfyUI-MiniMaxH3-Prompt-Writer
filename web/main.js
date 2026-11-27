@@ -1,4 +1,4 @@
-import { localizeChinese } from "./locale_zh.js";
+import { chineseText, localizeChinese } from "./locale_zh.js";
 import { referenceTextRemapper } from "./reference_labels.js";
 import { draftFile, draftFilename, parseDraft } from "./draft_files.js";
 import { createDesktopNotifications } from "./desktop_notifications.js";
@@ -1255,22 +1255,35 @@ async function prepareWriterRequest() {
 
 function markActiveWriterRequest() {
   studio.activeRequestFamily = studio.selectedModel.family;
+  studio.activeRequestServerKind = studio.selectedModel.server_kind || null;
   studio.activeRequestModelId = studio.selectedModel.family === "ollama" ? studio.selectedModel.remote_model : studio.selectedModel.id;
   studio.activeRequestOllamaHost = studio.selectedModel.family === "ollama" ? studio.ollamaHost : null;
 }
 
 function clearActiveWriterRequest() {
   studio.activeRequestFamily = null;
+  studio.activeRequestServerKind = null;
   studio.activeRequestModelId = null;
   studio.activeRequestOllamaHost = null;
 }
 
-async function unloadWriterModelsBeforeQueue(signal) {
+function hasManagedStrata(targets, activeModelId = null) {
+  return targets?.some(target => target.server_kind === "strata"
+    && (target.writer_owned || target.model_id === activeModelId)) === true;
+}
+
+function shouldBlockVramHandoffQueue() {
+  return studio?.selectedModel?.server_kind === "strata"
+    || studio?.activeRequestServerKind === "strata"
+    || hasManagedStrata(studio?.promptResidency?.external);
+}
+
+async function unloadWriterModelsBeforeQueue(signal, requireRelease) {
   const ollamaHost = vramHandoffOllamaHost();
   const activeRequest = vramHandoffCoordinator.activeWriterRequest();
   const activeFamily = studio?.activeRequestFamily;
   const activeLocal = activeFamily === "gguf"
-    || (activeFamily === "external" && studio?.selectedModel?.lifecycle_supported)
+    || (activeFamily === "external" && (studio?.activeRequestServerKind === "strata" || studio?.selectedModel?.lifecycle_supported))
     || (activeFamily === "ollama" && isLocalOllamaHost(studio?.activeRequestOllamaHost || ollamaHost));
   const requiredTargets = [];
   if (activeRequest && activeLocal) {
@@ -1291,17 +1304,23 @@ async function unloadWriterModelsBeforeQueue(signal) {
     getStatus,
     unloadModel,
     ollamaHost,
-    onStatus: (status) => { if (studio) updatePromptResidency(status); },
+    onStatus: (status) => {
+      const activeModelId = status?.active_request_id ? status.selected_model_id : null;
+      if (hasManagedStrata(status?.prompt_residency?.external?.targets, activeModelId)) requireRelease();
+      if (studio) updatePromptResidency(status);
+    },
   });
   if (studio) syncLifecycleActions();
 }
 
-function showVramHandoffQueueError(error) {
+function showVramHandoffQueueError(error, blocked) {
   const message = error.message || "Prompt Writer could not release its local model.";
   if (studio?.root.classList.contains("is-open")) {
-    showToast("Queue continuing without VRAM release", message, error.details);
+    showToast(blocked ? "Queue blocked until Strata releases its model" : "Queue continuing without VRAM release",
+      message, error.details);
   } else {
-    app.extensionManager?.toast?.add({severity:"warn", summary:"Auto VRAM: Queue continuing", detail:message, life:8000});
+    const summary = blocked ? "Queue blocked until Strata releases its model" : "Auto VRAM: Queue continuing";
+    app.extensionManager?.toast?.add({ severity: "warn", summary: chineseText(summary), detail: chineseText(message), life: 8000 });
   }
 }
 
@@ -1333,8 +1352,9 @@ function syncLifecycleActions() {
   const directStatus = studio.root.querySelector("[data-model-lifecycle]");
   if (directStatus) directStatus.hidden = !studio.promptResidency.direct;
   const activeFamily = studio.activeRequestFamily;
-  const activeLocal = studio.requestBusy && (["gguf", "ollama"].includes(activeFamily) || (activeFamily === "external" && studio.selectedModel?.lifecycle_supported));
-  const activeTarget = activeLocal && activeFamily !== "external" ? { family: activeFamily, modelId: studio.activeRequestModelId } : null;
+  const activeLocal = studio.requestBusy && (["gguf", "ollama"].includes(activeFamily) || (activeFamily === "external" && (studio.activeRequestServerKind === "strata" || studio.selectedModel?.lifecycle_supported)));
+  const activeTarget = activeLocal && (activeFamily !== "external" || studio.activeRequestServerKind === "strata")
+    ? { family: activeFamily, modelId: studio.activeRequestModelId } : null;
   const background = lifecycleTargets().filter((target) => {
     if (!activeTarget) return true;
     if (activeTarget.family === "gguf" && target.family === "gguf") return false;
@@ -1760,15 +1780,15 @@ function renderOtherModelsTrigger() {
 function renderExternalServerControl() {
   const connected = studio.externalModel;
   const config = studio.externalServerConfig || { url: "http://127.0.0.1:8080", model: "" };
-  const title = connected ? connected.name.split("/").pop() : "External llama.cpp server";
+  const title = connected?.server_kind === "strata" ? "Strata" : connected?.name.split("/").pop() || "External server";
   const contextLabel = connected?.context_verified !== false && Number.isFinite(connected?.server_context_tokens)
     ? ` · ${Math.round(connected.server_context_tokens / 1024)}K context`
     : "";
   const state = connected
-    ? `${connected.endpoint}${contextLabel}`
+    ? `${connected.server_kind === "strata" ? connected.name + " · " : ""}${connected.endpoint}${contextLabel}`
     : studio.externalServerError
       ? "Saved server is offline"
-      : "Connect to a model already running in llama-server";
+      : "Connect to a local llama.cpp or Strata server";
   return `
     <div class="h3ps-external-connection ${connected ? "is-connected" : ""}">
       <div class="h3ps-external-connection-status">
@@ -1780,7 +1800,7 @@ function renderExternalServerControl() {
         <label><span>Server URL</span><input name="url" type="url" value="${escapeHtml(config.url)}" placeholder="http://127.0.0.1:8080" required></label>
         <label><span>Model ID <em>optional</em></span><input name="model" type="text" value="${escapeHtml(config.model)}" placeholder="Required when the server lists multiple models"></label>
         <label><span>API key <em>optional</em></span><input name="api_key" type="password" autocomplete="off" placeholder="Blank reuses the key held in server memory"></label>
-        <small>Localhost only. Context and KV cache stay server-managed. Model lifecycle controls require a llama.cpp router.</small>
+        <small>Localhost only. Context and KV cache stay server-managed. Model lifecycle controls are available for Strata and llama.cpp routers.</small>
         <div><button type="button" data-external-server-disconnect ${connected || studio.externalServerConfig ? "" : "hidden"}>Disconnect</button><span></span><button type="submit">${connected ? "Reconnect" : "Connect"}</button></div>
       </form>
     </div>`;
@@ -2340,7 +2360,8 @@ function syncThinkingAvailability() {
   label.hidden = apiManaged;
   label.classList.toggle("is-disabled", disabled);
   label.title = externalManaged
-    ? "Thinking is controlled by the external llama.cpp server. Start it with --reasoning on --reasoning-effort low to enable, or --reasoning off to disable."
+    ? (studio.selectedModel.server_kind === "strata" ? "Thinking is controlled by Strata."
+      : "Thinking is controlled by the external llama.cpp server. Start it with --reasoning on --reasoning-effort low to enable, or --reasoning off to disable.")
     : unsupported
     ? "This provider model does not report thinking controls."
     : disabled ? "Thinking needs 16K or larger Context." : "";
@@ -2527,7 +2548,7 @@ async function connectExternalServer(form) {
     selectModel(result.model);
     const context = result.model.context_verified !== false
       ? ` · ${Math.round(result.model.server_context_tokens / 1024)}K context` : "";
-    showToast("llama.cpp connected", `${result.model.name}${context}`);
+    showToast(result.model.server_kind === "strata" ? "Strata connected" : "llama.cpp connected", `${result.model.name}${context}`);
   } catch (error) {
     if (studio.externalConnectionAttempt !== attempt || (studio.modelSelectionRevision || 0) !== selectionRevision) return;
     studio.externalServerError = error;
@@ -2554,7 +2575,7 @@ function disconnectExternalServer() {
   renderInferenceSettings();
   syncRuntimeSummary();
   saveUserPreferences(localStorage, studio);
-  showToast("External server disconnected", "The llama.cpp process was left running and unchanged.");
+  showToast("External server disconnected", "You can reconnect from Inference Settings.");
 }
 
 async function connectConfiguredApiProvider(form) {
@@ -4210,6 +4231,7 @@ app.registerExtension({
       isEnabled: vramHandoffIsEnabled,
       onQueueRequested: () => vramHandoffCoordinator.invalidateWriterAttempts(),
       beforeQueue: unloadWriterModelsBeforeQueue,
+      shouldBlockQueue: shouldBlockVramHandoffQueue,
       onError: showVramHandoffQueueError,
       onQueueHandoffEnd: () => vramHandoffCoordinator.finishQueueHandoff(),
     });

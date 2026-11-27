@@ -130,7 +130,8 @@ Simple local model service	简单易用的本地模型服务
 Direct GGUF	直接加载 GGUF
 Models installed in ComfyUI	ComfyUI 中已安装的模型
 External llama.cpp	外部 llama.cpp
-Existing local llama-server	已有的本地 llama-server
+External server	外部服务
+llama.cpp or Strata	llama.cpp 或 Strata
 API providers	API 服务
 OpenAI-compatible local or remote API	兼容 OpenAI 协议的本地或远程 API
 Model	模型
@@ -375,7 +376,7 @@ Need models on another drive?	需要将模型存到其他磁盘？
 Copy a command and run it in Terminal or PowerShell. Select Refresh after the pull completes.	复制命令并在终端或 PowerShell 中运行，下载完成后点击“刷新”。
 Copy a command and run it in Terminal or PowerShell. This page detects the model automatically.	复制命令并在终端或 PowerShell 中运行，页面会自动检测模型。
 Use “Keep model loaded” on the Generate page to control whether Ollama retains this model after each request.	在生成界面使用“保持模型加载”，控制 Ollama 是否在请求结束后保留模型。
-Localhost only. Context and KV cache stay server-managed. Model lifecycle controls require a llama.cpp router.	仅限本机。上下文和 KV 缓存由服务端管理；模型加载与卸载控制需要 llama.cpp 路由服务。
+Localhost only. Context and KV cache stay server-managed. Model lifecycle controls are available for Strata and llama.cpp routers.	仅限本机。上下文和 KV 缓存由服务端管理，Strata 和 llama.cpp 路由服务支持模型加载和卸载。
 Required when the server lists multiple models	服务提供多个模型时必填
 Choose from provider list or enter an exact ID	从服务商列表中选择，或填写准确的模型 ID
 Endpoint accepts image_url inputs	接口支持 image_url 图片输入
@@ -489,8 +490,11 @@ Applies to the next API request.	将在下次 API 请求生效。
 Audio added	音频已添加
 Auto VRAM could not prepare memory	自动显存管理未能完成准备
 Auto VRAM release timed out. Queue will continue.	自动释放显存超时，队列将继续执行。
+Strata model release could not be confirmed in time.	未能及时确认 Strata 已卸载模型。
+Queue blocked until Strata releases its model	等待 Strata 卸载模型，工作流未提交
+Strata is running or has queued requests. Try again when it is idle.	Strata 正在处理请求或有请求排队，请等它空闲后重试。
 Auto VRAM: Queue continuing	自动显存管理：队列继续执行
-Automatically frees ComfyUI VRAM before Prompt Writer generation. Direct GGUF, local Ollama and lifecycle-capable External llama.cpp routers also release their selected models before ComfyUI Queue.	生成提示词前自动释放 ComfyUI 显存；ComfyUI 排队生成前，也会卸载直接加载的 GGUF、本地 Ollama，以及支持模型加载管理的外部 llama.cpp 路由服务中的所选模型。
+Automatically frees ComfyUI VRAM before Prompt Writer generation. Direct GGUF, local Ollama, Strata, and lifecycle-capable External llama.cpp routers also release their selected models before ComfyUI Queue.	生成提示词前自动释放 ComfyUI 显存。提交 ComfyUI 队列前，会卸载 Writer 托管的 GGUF、本地 Ollama、Strata 或 llama.cpp 路由模型。
 Available after the active Writer request finishes	当前助手请求完成后可用
 Available controls come from the model's reported capabilities.	可调参数依据模型声明的能力显示。
 Cancel failed	取消失败
@@ -516,7 +520,7 @@ Compatible · not yet H3-tested	兼容 · 尚未进行 H3 测试
 Composer control position	拼图工具控件位置
 Composer failed	拼图失败
 Composition copied as PNG.	拼图已作为 PNG 复制。
-Connect to a model already running in llama-server	连接 llama-server 中正在运行的模型
+Connect to a local llama.cpp or Strata server	连接本机的 llama.cpp 或 Strata 服务
 Connected. Enter an exact model ID or refresh the model list.	已连接。请输入准确的模型 ID，或刷新模型列表。
 Connection failed	连接失败
 Connected	已连接
@@ -762,6 +766,9 @@ final prompt	最终提示词
 first frame	首帧
 last frame	尾帧
 llama.cpp connected	llama.cpp 已连接
+Strata connected	Strata 已连接
+Thinking is controlled by Strata.	思考模式由 Strata 控制。
+You can reconnect from Inference Settings.	可以在推理设置中重新连接。
 no key	无密钥
 provider defaults	服务商默认值
 Provider default	服务商默认值

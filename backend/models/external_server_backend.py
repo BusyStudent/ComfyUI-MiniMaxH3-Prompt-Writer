@@ -3,6 +3,7 @@ from __future__ import annotations
 import http.client
 import json
 import logging
+import socket
 import threading
 from typing import Any, Callable
 from urllib.parse import urlsplit, urlencode
@@ -31,7 +32,7 @@ def _split_embedded_reasoning(content: str) -> tuple[str, str | None]:
     if closing_tag not in stripped:
         raise ModelError(
             "THINKING_TRUNCATED",
-            "The external llama.cpp server returned reasoning without a final prompt.",
+            "The external server returned reasoning without a final prompt.",
         )
     reasoning, final = stripped[len("<think>"):].split(closing_tag, 1)
     return final.lstrip(), reasoning.strip()
@@ -43,12 +44,12 @@ def normalize_server_url(value: str | None) -> str:
     if parsed.scheme not in {"http", "https"} or not parsed.hostname:
         raise ModelError(
             "INVALID_EXTERNAL_SERVER_URL",
-            "Enter a local llama.cpp server URL such as http://127.0.0.1:8080.",
+            "Enter a local llama.cpp or Strata server URL such as http://127.0.0.1:8080.",
         )
     if parsed.hostname.lower() not in {"127.0.0.1", "localhost", "::1"}:
         raise ModelError(
             "EXTERNAL_SERVER_NOT_LOCAL",
-            "External llama.cpp requires loopback: 127.0.0.1, localhost, or ::1. Publish a same-machine Docker port on host loopback.",
+            "External servers require loopback: 127.0.0.1, localhost, or ::1. Publish a same-machine Docker port on host loopback.",
         )
     path = parsed.path.rstrip("/")
     if path == "/v1":
@@ -61,7 +62,7 @@ def normalize_server_url(value: str | None) -> str:
     if parsed.query or parsed.fragment or parsed.username or parsed.password:
         raise ModelError(
             "INVALID_EXTERNAL_SERVER_URL",
-            "The llama.cpp server URL cannot contain credentials, a query, or a fragment.",
+            "The external server URL cannot contain credentials, a query, or a fragment.",
         )
     host = f"[{parsed.hostname}]" if ":" in parsed.hostname and not parsed.hostname.startswith("[") else parsed.hostname
     try:
@@ -123,6 +124,7 @@ class ExternalServerBackend:
         self.lock = threading.RLock()
         self._connection: http.client.HTTPConnection | None = None
         self._connection_lock = threading.Lock()
+        self._stream_socket: socket.socket | None = None
         self._keys = {}
         self.router = RouterLifecycle(self._request_json)
         self._unload_requested = threading.Event()
@@ -146,7 +148,13 @@ class ExternalServerBackend:
         self.cancel_event.set()
         with self._connection_lock:
             connection = self._connection
-        if connection is not None:
+            stream_socket = self._stream_socket
+        if stream_socket is not None:
+            try:
+                stream_socket.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+        elif connection is not None:
             try:
                 connection.close()
             except OSError:
@@ -200,7 +208,7 @@ class ExternalServerBackend:
                 raise ModelError("GENERATION_CANCELLED", "Generation was cancelled.") from error
             raise ModelError(
                 "EXTERNAL_SERVER_UNAVAILABLE",
-                "H3 Prompt Writer could not reach the local llama.cpp server.",
+                "H3 Prompt Writer could not reach the local inference server.",
                 {"url": endpoint, "reason": self._redact(error)},
             ) from error
         finally:
@@ -213,7 +221,7 @@ class ExternalServerBackend:
         except (UnicodeDecodeError, json.JSONDecodeError) as error:
             raise ModelError(
                 "EXTERNAL_SERVER_INVALID_RESPONSE",
-                "The llama.cpp server returned an invalid JSON response.",
+                "The external server returned an invalid JSON response.",
                 {"url": endpoint, "status": response.status},
             ) from error
         if not 200 <= response.status < 300:
@@ -221,13 +229,13 @@ class ExternalServerBackend:
             message = remote_error.get("message") if isinstance(remote_error, dict) else None
             raise ModelError(
                 "EXTERNAL_SERVER_ERROR",
-                self._redact(message) if message else f"The llama.cpp server returned HTTP {response.status}.",
+                self._redact(message) if message else f"The external server returned HTTP {response.status}.",
                 {"url": endpoint, "status": response.status, "response": self._redact(data)},
             )
         if not isinstance(data, dict):
             raise ModelError(
                 "EXTERNAL_SERVER_INVALID_RESPONSE",
-                "The llama.cpp server returned an unexpected response.",
+                "The external server returned an unexpected response.",
                 {"url": endpoint},
             )
         return data
@@ -248,13 +256,25 @@ class ExternalServerBackend:
         finish_reason = None
         terminal_received = False
         usage: dict[str, Any] = {}
+        response = None
+        stream_socket = None
         try:
+            if self.cancel_event.is_set():
+                raise ModelError("GENERATION_CANCELLED", "Generation was cancelled.")
             connection.request(
                 "POST",
                 "/v1/chat/completions",
                 body=body,
                 headers={"Accept": "text/event-stream", "Content-Type": "application/json", **self._auth_headers(endpoint)},
             )
+            # HTTP/1.0 detaches the socket at getresponse(). Keep a separate
+            # handle for shutdown, including when the original socket wraps TLS.
+            sock = connection.sock
+            stream_socket = socket.socket(sock.family, sock.type, sock.proto, fileno=socket.dup(sock.fileno()))
+            with self._connection_lock:
+                self._stream_socket = stream_socket
+            if self.cancel_event.is_set():
+                raise ModelError("GENERATION_CANCELLED", "Generation was cancelled.")
             response = connection.getresponse()
             if not 200 <= response.status < 300:
                 raw = response.read()
@@ -266,12 +286,10 @@ class ExternalServerBackend:
                 message = remote_error.get("message") if isinstance(remote_error, dict) else None
                 raise ModelError(
                     "EXTERNAL_SERVER_ERROR",
-                    self._redact(message) if message else f"The llama.cpp server returned HTTP {response.status}.",
+                    self._redact(message) if message else f"The external server returned HTTP {response.status}.",
                     {"url": endpoint, "status": response.status, "response": self._redact(data)},
                 )
-            while True:
-                if self.cancel_event.is_set():
-                    raise ModelError("GENERATION_CANCELLED", "Generation was cancelled.")
+            while not self.cancel_event.is_set():
                 line = response.readline()
                 if not line:
                     break
@@ -286,6 +304,10 @@ class ExternalServerBackend:
                     chunk = json.loads(event)
                 except json.JSONDecodeError:
                     continue
+                remote_error = chunk.get("error")
+                if isinstance(remote_error, dict):
+                    message = remote_error.get("message") or "The external server failed during generation."
+                    raise ModelError("EXTERNAL_SERVER_ERROR", self._redact(message))
                 if isinstance(chunk.get("usage"), dict):
                     usage = chunk["usage"]
                 choices = chunk.get("choices")
@@ -301,6 +323,8 @@ class ExternalServerBackend:
                     reasoning_parts.append(reasoning)
                 if choice.get("finish_reason") is not None:
                     finish_reason = choice["finish_reason"]
+            if self.cancel_event.is_set():
+                raise ModelError("GENERATION_CANCELLED", "Generation was cancelled.")
         except ModelError:
             raise
         except (OSError, TimeoutError, AttributeError, ValueError, http.client.HTTPException) as error:
@@ -308,14 +332,19 @@ class ExternalServerBackend:
                 raise ModelError("GENERATION_CANCELLED", "Generation was cancelled.") from error
             raise ModelError(
                 "EXTERNAL_SERVER_UNAVAILABLE",
-                "The connection to the local llama.cpp server was interrupted.",
+                "The connection to the local inference server was interrupted.",
                 {"url": endpoint, "reason": self._redact(error)},
             ) from error
         finally:
             with self._connection_lock:
                 if self._connection is connection:
                     self._connection = None
+                    self._stream_socket = None
+            if response is not None:
+                response.close()
             connection.close()
+            if stream_socket is not None:
+                stream_socket.close()
         if not terminal_received and finish_reason is None:
             raise ModelError(
                 "EXTERNAL_STREAM_INTERRUPTED",
@@ -360,7 +389,10 @@ class ExternalServerBackend:
             if not isinstance(key, str) or len(key) > 4096 or any(c in key for c in "\r\n"):
                 raise ModelError("INVALID_EXTERNAL_API_KEY", "Enter a valid API key.")
             self._keys[endpoint] = key.strip()
-        self._request_json(endpoint, "GET", "/health", timeout=CONNECT_TIMEOUT_SECONDS)
+        health = self._request_json(endpoint, "GET", "/health", timeout=CONNECT_TIMEOUT_SECONDS)
+        requested_model = str(config.get("model") or "").strip()
+        if health.get("service") == "strata":
+            return self._probe_strata(endpoint, requested_model)
         router = False
         try:
             entries = self.router.entries(endpoint)
@@ -378,7 +410,6 @@ class ExternalServerBackend:
                 "The llama.cpp server did not report a loaded model.",
                 {"url": endpoint},
             )
-        requested_model = str(config.get("model") or "").strip()
         if not requested_model and len(entries) != 1:
             raise ModelError("EXTERNAL_MODEL_AMBIGUOUS", "Enter the exact Model ID; the server lists more than one model.")
         matches = [item for item in entries if isinstance(item, dict) and (not requested_model or item.get("id") == requested_model)]
@@ -403,10 +434,31 @@ class ExternalServerBackend:
         )
         architecture = selected.get("architecture") or {}
         has_multimodal = has_multimodal or (isinstance(architecture, dict) and "image" in (architecture.get("input_modalities") or []))
-        context_tokens = self._context_tokens(props)
+        return self._register_model(endpoint, remote_model, has_multimodal, self._context_tokens(props),
+                                    context_verified=bool(props), lifecycle_supported=router)
+
+    def _probe_strata(self, endpoint, requested_model):
+        status = self.router.strata_status(endpoint)
+        remote_model = status["model"]
+        if requested_model and requested_model != remote_model:
+            raise ModelError("EXTERNAL_MODEL_NOT_FOUND", "Enter the Model ID configured on Strata or leave it blank.",
+                             {"model": remote_model})
+        if status.get("auto_load") is not True:
+            raise ModelError("EXTERNAL_LIFECYCLE_UNAVAILABLE", "This Strata instance does not support on-demand model loading.")
+        vision = status.get("vision")
+        has_multimodal = isinstance(vision, dict) and vision.get("available") is True
+        context_tokens = status.get("cache_max_tokens")
+        context_verified = type(context_tokens) is int and context_tokens > 0
+        return self._register_model(endpoint, remote_model, has_multimodal, context_tokens if context_verified else 16_384,
+                                    context_verified=context_verified, lifecycle_supported=True, server_kind="strata")
+
+    def _register_model(self, endpoint, remote_model, has_multimodal, context_tokens, *,
+                        context_verified, lifecycle_supported, server_kind=None):
         name = remote_model.replace("\\", "/").rsplit("/", 1)[-1]
+        provider = "Strata" if server_kind == "strata" else "External llama.cpp"
+        kind_prefix = f"{server_kind}::" if server_kind else ""
         model = {
-            "id": f"external::{endpoint}::{remote_model}",
+            "id": f"external::{kind_prefix}{endpoint}::{remote_model}",
             "name": name,
             "family": "external",
             "format": "API",
@@ -420,11 +472,13 @@ class ExternalServerBackend:
             "endpoint": endpoint,
             "remote_model": remote_model,
             "server_context_tokens": context_tokens,
-            "context_verified": bool(props),
+            "context_verified": context_verified,
             "externally_managed": True,
-            "source_label": f"External llama.cpp · {endpoint}",
-            "lifecycle_supported": router,
+            "source_label": f"{provider} · {endpoint}",
+            "lifecycle_supported": lifecycle_supported,
         }
+        if server_kind:
+            model["server_kind"] = server_kind
         self.router.register(model)
         return model
 
@@ -438,10 +492,11 @@ class ExternalServerBackend:
         thinking: bool,
     ) -> dict[str, Any]:
         effective_thinking = False if self.reasoning_managed_by_server else thinking
+        strata = model_info.get("server_kind") == "strata"
         if (context_profile or "auto").lower() != "auto" or (kv_cache or "auto").lower() != "auto":
             raise ModelError(
                 "EXTERNAL_RUNTIME_MANAGED",
-                "Context and KV cache are controlled by the external llama.cpp server. Set both options to Auto.",
+                "Context and KV cache are controlled by the external server. Set both options to Auto.",
             )
         context_tokens = int(model_info.get("server_context_tokens") or 16_384)
         visual_input_count = sum(
@@ -462,12 +517,13 @@ class ExternalServerBackend:
         if minimum_required > context_tokens and model_info.get("context_verified", True):
             raise ModelError(
                 "CONTEXT_BUDGET_EXCEEDED",
-                "This request does not fit the context configured on the external llama.cpp server.",
+                "This request does not fit the context configured on the external server.",
                 {
                     "estimated_input_tokens": estimated_input_tokens,
                     "safety_tokens": CONTEXT_SAFETY_TOKENS,
                     "context_tokens": context_tokens,
-                    "suggestion": "Restart llama-server with a larger context or remove references.",
+                    "suggestion": ("Increase the context configured in Strata or remove references." if strata
+                                   else "Restart llama-server with a larger context or remove references."),
                 },
             )
         return {
@@ -545,7 +601,7 @@ class ExternalServerBackend:
                     if self.chat_handler is None:
                         raise ModelError(
                             "EXTERNAL_SERVER_UNAVAILABLE",
-                            "The local llama.cpp server is not connected.",
+                            "The local inference server is not connected.",
                         )
                     return self.chat_handler(
                         messages=messages,
@@ -589,7 +645,10 @@ class ExternalServerBackend:
             except Exception as error:
                 raise ModelError("GENERATION_FAILED", "The GGUF model could not generate a prompt.", self._redact(error)) from error
             finally:
-                if model_info.get("lifecycle_supported") and (unload_after or self._unload_requested.is_set() or self.cancel_event.is_set()):
+                should_unload = unload_after or self._unload_requested.is_set() or self.cancel_event.is_set()
+                if model_info.get("server_kind") == "strata":
+                    should_unload = should_unload and self.router.owns(model_info["id"])
+                if model_info.get("lifecycle_supported") and should_unload:
                     try:
                         self.router.transition(model_info["id"], False)
                     except Exception as error:

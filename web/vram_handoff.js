@@ -1,7 +1,7 @@
 const INSTALL_KEY = Symbol.for("minimax.h3.prompt.studio.vramHandoff");
 const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
-export const AUTO_VRAM_TOOLTIP = "Automatically frees ComfyUI VRAM before Prompt Writer generation. Direct GGUF, local Ollama and lifecycle-capable External llama.cpp routers also release their selected models before ComfyUI Queue.";
+export const AUTO_VRAM_TOOLTIP = "Automatically frees ComfyUI VRAM before Prompt Writer generation. Direct GGUF, local Ollama, Strata, and lifecycle-capable External llama.cpp routers also release their selected models before ComfyUI Queue.";
 
 export function autoVramControlMarkup(supported) {
   if (!supported) return "";
@@ -18,12 +18,21 @@ export function isLocalOllamaHost(value) {
   }
 }
 
+function isActiveStrataTarget(status, target) {
+  return target?.server_kind === "strata" && Boolean(status?.active_request_id)
+    && status.selected_model_id === target.model_id;
+}
+
 export function writerResidencyTargets(status, ollamaHost = null) {
   const residency = status?.prompt_residency;
   const targets = [];
   if (residency?.direct?.loaded) targets.push({ family: "gguf", model_id: residency.direct.model_id || null });
-  for(const target of residency?.external?.targets || []){
-    if(target.model_id && target.writer_owned === true && ["loaded","loading","sleeping","unknown","unloading"].includes(target.state))targets.push({family:"external",model_id:target.model_id});
+  for (const target of residency?.external?.targets || []) {
+    const writerResident = target.writer_owned === true
+      && ["loaded", "loading", "sleeping", "unknown", "unloading"].includes(target.state);
+    if (target.model_id && (writerResident || isActiveStrataTarget(status, target))) {
+      targets.push({ family: "external", model_id: target.model_id });
+    }
   }
   const reportedTargets = Array.isArray(residency?.ollama?.targets)
     ? residency.ollama.targets
@@ -42,9 +51,9 @@ export function writerResidencyTargets(status, ollamaHost = null) {
 
 function targetIsResident(status, target) {
   const residency = status?.prompt_residency;
-  if(target.family === "external"){
-    const match=residency?.external?.targets?.find(t=>t.model_id===target.model_id);
-    return !match || match.state !== "unloaded";
+  if (target.family === "external") {
+    const match = residency?.external?.targets?.find(item => item.model_id === target.model_id);
+    return !match || match.state !== "unloaded" || isActiveStrataTarget(status, match);
   }
   if (target.family === "gguf") {
     if (!residency?.direct?.loaded) return false;
@@ -192,18 +201,23 @@ export function installVramHandoff(app, handlers) {
     try { state.handlers.onQueueRequested?.(); } catch {}
     if (!state.inFlight) {
       let timer;
+      let blockOnFailure = state.handlers.shouldBlockQueue?.() === true;
+      const requireRelease = () => { blockOnFailure = true; };
       const controller = new AbortController();
       const timeout = new Promise((_, reject) => {
         timer = setTimeout(() => {
           controller.abort();
-          reject(handoffError("WRITER_HANDOFF_TIMEOUT", "Auto VRAM release timed out. Queue will continue."));
+          const message = blockOnFailure ? "Strata model release could not be confirmed in time."
+            : "Auto VRAM release timed out. Queue will continue.";
+          reject(handoffError("WRITER_HANDOFF_TIMEOUT", message));
         }, state.handlers.timeoutMs ?? 20000);
       });
       const handoff = Promise.race([
-        Promise.resolve().then(() => state.handlers.beforeQueue(controller.signal)),
+        Promise.resolve().then(() => state.handlers.beforeQueue(controller.signal, requireRelease)),
         timeout,
-      ]).catch((error) => {
-        try { state.handlers.onError?.(error); } catch {}
+      ]).then(() => true, (error) => {
+        try { state.handlers.onError?.(error, blockOnFailure); } catch {}
+        return !blockOnFailure;
       });
       state.inFlight = handoff.finally(() => {
         clearTimeout(timer);
@@ -211,7 +225,7 @@ export function installVramHandoff(app, handlers) {
         try { state.handlers.onQueueHandoffEnd?.(); } catch {}
       });
     }
-    await state.inFlight;
+    if (!await state.inFlight) return false;
     return state.original.apply(this, args);
   };
   app[INSTALL_KEY] = state;

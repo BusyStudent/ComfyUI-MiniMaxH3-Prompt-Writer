@@ -6,15 +6,15 @@ The provider determines how Writer reaches its prompt model. That prompt model r
 
 Provider setup can differ by host. Direct GGUF on this page means the ComfyUI extension path using `llama-cpp-python`. Standalone Local GGUF starts a user-selected `llama-server.exe` instead; see the [Standalone setup guide](../standalone/README.md#local-gguf).
 
-Ollama, External llama.cpp, and API providers can use other multimodal models when the provider and model accept image inputs. Gemma 4 is the recommended local family and has received the most testing, but it is not a whitelist for those three provider paths. Compatibility does not guarantee the same H3 prompt quality.
+Ollama, external servers, and API providers can use other multimodal models when the provider and model accept image inputs. Gemma 4 is the recommended local family and has received the most testing, but it is not a whitelist for those three provider paths. Compatibility does not guarantee the same H3 prompt quality.
 
-External llama.cpp can also use a text-only model for requests without images or video. Direct GGUF supports its verified Gemma 4 pairs, a verified Qwen 3.8 configuration, and metadata-recognized custom configurations that remain labeled unverified.
+External servers can also use a text-only model for requests without images or video. Direct GGUF supports its verified Gemma 4 pairs, a verified Qwen 3.8 configuration, and metadata-recognized custom configurations that remain labeled unverified.
 
 | Provider | Best for | Model runs | Extra setup |
 | --- | --- | --- | --- |
 | [Ollama](OLLAMA.md) | Most local users | Ollama on this computer or another host | Install Ollama and pull a vision model |
 | [Direct GGUF](DIRECT_GGUF.md) | Advanced users who want the model inside ComfyUI | ComfyUI Python process | Optional `llama-cpp-python`, GGUF, and matching `mmproj` |
-| [External llama.cpp](EXTERNAL_LLAMA_SERVER.md) | Maximum control over build, GPU placement, context, and KV cache | Your local `llama-server` | Start the server; add a matching `mmproj` for images and video |
+| [External server](EXTERNAL_LLAMA_SERVER.md) | Existing local llama.cpp or Strata runtime | Your local server | Start the server with a vision-capable model to use references |
 | [API providers](API_PROVIDERS.md) | No local prompt-model runtime, or an existing OpenAI-compatible endpoint | Remote provider or your Custom server | API key for commercial providers; endpoint and model ID for Custom |
 
 ## Ollama
@@ -31,9 +31,9 @@ Choose Direct when you want Prompt Writer to load a supported GGUF and optional 
 
 Direct is optional. It depends on a native `llama-cpp-python` wheel, so compatibility is narrower than the other provider paths.
 
-## External llama.cpp
+## External server
 
-Choose External if you already use llama.cpp or want your own current/custom build. Prompt Writer handles the H3 request and cancellation. Your server controls model loading, context, KV cache, GPU placement, optimizations, and server lifetime.
+Choose External if you already run llama.cpp or [Strata](EXTERNAL_LLAMA_SERVER.md#connect-strata). Writer recognizes Strata automatically and manages model loading and unloading through its native controls. For llama.cpp, a router also exposes managed lifecycle controls. The server controls context, KV cache, GPU placement, and process lifetime.
 
 External has its own local provider path and is the recommended advanced alternative when the Direct Python runtime is incompatible with a system.
 

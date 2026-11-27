@@ -22,12 +22,22 @@ For Music 3, T2VA, and Refine, you can run the same model without `--mmproj`:
 .\llama-server.exe -m "C:\models\model.gguf" --host 127.0.0.1 --port 8080 --ctx-size 24576 --alias prompt-writer
 ```
 
-4. Open **H3 Prompt Writer > Settings > External llama.cpp**.
+4. Open **H3 Prompt Writer > Settings > External server**.
 5. Enter `http://127.0.0.1:8080` as **Server URL**.
 6. Leave **Model ID** empty when the server exposes one model. If it exposes several, enter the exact `/v1/models` ID or the value passed with `--alias`.
 7. Select **Connect**, return to the workspace, and run a request that matches the model's capabilities.
 
 The command uses current official llama.cpp options. Adjust context, GPU layers, cache types, and other runtime settings for your hardware. The server's default host is loopback and its default port is 8080.
+
+## Connect Strata
+
+1. Start your existing Strata configuration on the ComfyUI host. Use the server's `--lazy` option or set `"lazy_load": true` in the configuration so its model starts unloaded.
+2. Open **H3 Prompt Writer > Settings > External server**. Enter the loopback URL, such as `http://127.0.0.1:8080`, and leave **Model ID** blank to use the configured model. Supply a key if Strata requires one.
+3. Select **Connect**. Writer detects Strata and reads its model and vision capabilities without loading it.
+
+Writer loads the configured model before generation and normally unloads it after the request or the full sequence. **Keep model loaded** retains it for another Writer request. **Unload** and **Stop & unload** remain available, and **Auto VRAM** releases Writer-owned Strata models before submitting a workflow through the ComfyUI Queue UI. If release cannot be confirmed, Auto VRAM blocks the submission. If another client is using Strata, wait for it to finish and retry.
+
+Writer checks Strata's native `/v1/status` and uses `/v1/load` and `/v1/unload` for model residency. The Strata process stays up, with its own model, GPU, and context configuration.
 
 ## What Writer controls
 
@@ -35,7 +45,7 @@ Writer prepares the brief and prompt instructions. When the server supports visi
 
 Single-model servers remain server-managed: Writer offers generation and Cancel, not Keep loaded or Unload.
 
-A router reporting exact model IDs and lifecycle states through `/models` enables **Keep model loaded**, **Unload**, and two-way **Auto VRAM**. Writer uses `/models/load` and `/models/unload` only for its selected ID and confirms the actual state. Keep loaded skips normal post-generation unload; Auto VRAM before ComfyUI Queue can still unload it. An automatic cleanup failure preserves the prompt and reports a warning. Manual unload requires confirmation. Ordinary ComfyUI Queue is best-effort: a failed or unconfirmed release shows a warning and Queue continues after a bounded attempt. Confirmed Writer-owned residency survives temporary unknown status until the router confirms release; an unknown model without that ownership is not a release target.
+A llama.cpp router reporting exact model IDs and lifecycle states through `/models` enables **Keep model loaded**, **Unload**, and two-way **Auto VRAM**. Writer uses `/models/load` and `/models/unload` only for its selected ID and confirms the actual state. Keep loaded skips normal post-generation unload; Auto VRAM before ComfyUI Queue can still unload it. An automatic cleanup failure preserves the prompt and reports a warning. Manual unload requires confirmation. Ordinary ComfyUI Queue is best-effort: a failed or unconfirmed release shows a warning and Queue continues after a bounded attempt. Confirmed Writer-owned residency survives temporary unknown status until the router confirms release; an unknown model without that ownership is not a release target.
 
 Auto VRAM can release idle ComfyUI models before generation for either server mode. Writer never stops the server process.
 

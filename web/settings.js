@@ -41,7 +41,7 @@ export function settingsMarkup(icon) {
               <span class="h3ps-provider-icon" data-provider-icon="direct" aria-hidden="true"></span><span><strong>Direct GGUF</strong><small>Models installed in ComfyUI</small></span>${icon("check", 14)}
             </button>
             <button type="button" role="tab" data-provider-option="external" aria-selected="false">
-              <span class="h3ps-provider-icon" data-provider-icon="external" aria-hidden="true"></span><span><strong>External llama.cpp</strong><small>Existing local llama-server</small></span>${icon("check", 14)}
+              <span class="h3ps-provider-icon" data-provider-icon="external" aria-hidden="true"></span><span><strong>External server</strong><small>llama.cpp or Strata</small></span>${icon("check", 14)}
             </button>
             <button type="button" role="tab" data-provider-option="api" aria-selected="false">
               <span class="h3ps-provider-icon" data-provider-icon="api" aria-hidden="true"></span><span><strong>API providers</strong><small>OpenAI-compatible local or remote API</small></span>${icon("check", 14)}
@@ -72,7 +72,7 @@ export function settingsMarkup(icon) {
           </div>
 
           <div class="h3ps-provider-panel" data-provider-panel="external" hidden>
-            <header class="h3ps-settings-section-heading"><span><small>Connection</small><strong>External llama.cpp server</strong></span></header>
+            <header class="h3ps-settings-section-heading"><span><small>Connection</small><strong>External server</strong></span></header>
             <div data-external-provider-control></div>
           </div>
 
