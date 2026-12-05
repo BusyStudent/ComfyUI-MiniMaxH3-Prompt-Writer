@@ -9,7 +9,7 @@ import { createSequenceWorkspace } from "./sequence_workspace.js";
 import { generateSequence, cancelSequence } from "./api/sequence.js";
 import { app } from "/scripts/app.js";
 import { selectProjector, cancel, clearMedia, diagnoseGGUFRuntime, disconnectApiProvider, freeComfyVram, generate, getApiProviderModels, getApiProviderPresets, getGuides, getModels, getOllamaStatus, getStatus, getSystemPrompt, probeApiProvider, probeExternalServer, refine, removeMedia, reorderMedia, unloadModel, uploadMedia } from "./api/h3studio.js";
-import { comfyVramIsAlreadyEmpty, createSessionId, fileCountFromDataTransfer, insertReferenceAtCaret, isChoiceMenuInteraction, isGuideMenuInteraction, isRuntimeMenuInteraction, moveOntoTarget, replacementTargetForFileDrop, replaceEventListener, vramReleaseReachedTarget } from "./compat.js";
+import { comfyVramIsAlreadyEmpty, copyTextToClipboard, createSessionId, fileCountFromDataTransfer, insertReferenceAtCaret, isChoiceMenuInteraction, isGuideMenuInteraction, isRuntimeMenuInteraction, moveOntoTarget, replacementTargetForFileDrop, replaceEventListener, vramReleaseReachedTarget } from "./compat.js";
 import { generateModelSummaryMarkup, settingsMarkup } from "./settings.js";
 import {
   buildGeneratePayload,
@@ -844,13 +844,18 @@ function currentBriefTextarea() {
   return studio.root.querySelector(studio.mode === "Music3" ? "[data-music-brief]" : "[data-video-brief]");
 }
 
-async function copyPromptText(text, music = false) {
+async function copyWithFeedback(text, title, message) {
   try {
-    await navigator.clipboard.writeText(text);
-    showToast(music ? "Caption copied" : "Prompt copied", music ? "The generated Music 3 caption is on your clipboard." : "The generated H3 prompt is on your clipboard.");
+    await copyTextToClipboard(text);
+    showToast(title, message);
   } catch (error) {
     showToast("Copy failed", "Clipboard access was denied.", error.message);
   }
+}
+
+function copyPromptText(text, music = false) {
+  return copyWithFeedback(text, music ? "Caption copied" : "Prompt copied",
+    music ? "The generated Music 3 caption is on your clipboard." : "The generated H3 prompt is on your clipboard.");
 }
 
 function setClearMenuOpen(open) {
@@ -3721,8 +3726,7 @@ function createStudio() {
     const copyOllamaCommand = event.target.closest("[data-copy-ollama-command]");
     if (copyOllamaCommand) {
       const command = copyOllamaCommand.dataset.copyOllamaCommand;
-      navigator.clipboard.writeText(command);
-      showToast("Command copied", `${command} · paste it into Terminal or PowerShell.`);
+      copyWithFeedback(command, "Command copied", `${command} · paste it into Terminal or PowerShell.`);
       return;
     }
     const ollamaAddModel = event.target.closest("[data-ollama-add-model]");
@@ -3734,8 +3738,7 @@ function createStudio() {
     const copyDirectRuntimeCommand = event.target.closest("[data-copy-direct-runtime-command]");
     if (copyDirectRuntimeCommand) {
       const command = copyDirectRuntimeCommand.dataset.copyDirectRuntimeCommand;
-      navigator.clipboard.writeText(command);
-      showToast("Command copied", "Paste it into PowerShell or CMD from the ComfyUI portable folder.");
+      copyWithFeedback(command, "Command copied", "Paste it into PowerShell or CMD from the ComfyUI portable folder.");
       return;
     }
     const externalDisconnect = event.target.closest("[data-external-server-disconnect]");
@@ -3758,8 +3761,8 @@ function createStudio() {
     }
     const copyPath = event.target.closest("[data-copy-model-path]");
     if (copyPath) {
-      navigator.clipboard.writeText(studio.modelDirectory || "ComfyUI/models/LLM/");
-      showToast("Model path copied", studio.modelDirectory || "ComfyUI/models/LLM/");
+      const directory = studio.modelDirectory || "ComfyUI/models/LLM/";
+      copyWithFeedback(directory, "Model path copied", directory);
       return;
     }
   });

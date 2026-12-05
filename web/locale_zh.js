@@ -507,6 +507,7 @@ Choose a ready image for frames, or ready media for references.	请选择已准�
 Choose a supported H3 Writer draft JSON file.	请选择受支持的 H3 助手草稿 JSON 文件。
 Clear failed	清空失败
 Clipboard access was denied.	剪贴板访问被拒绝。
+Select the text and copy it manually.	请选择文本并手动复制。
 ComfyUI Queue started while VRAM was being prepared. Writer generation did not start.	准备显存时 ComfyUI 队列已启动，因此未开始生成提示词。
 ComfyUI VRAM release requested	已请求释放 ComfyUI 显存
 ComfyUI VRAM released	ComfyUI 显存已释放

@@ -13,6 +13,7 @@ import "./writer_async.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { Window } from "happy-dom";
 import "./composer_geometry.mjs";
 import "./editor_geometry.mjs";
 import "./editor_interactions.mjs";
@@ -22,7 +23,7 @@ import "./floating_media.mjs";
 
 const source = await readFile(new URL("../web/compat.js", import.meta.url), "utf8");
 const encoded = Buffer.from(source).toString("base64");
-const { availableReferenceTags, comfyVramIsAlreadyEmpty, createSessionId, fileCountFromDataTransfer, insertReferenceAtCaret, isChoiceMenuInteraction, isGuideMenuInteraction, isRuntimeMenuInteraction, moveOntoTarget, replacementTargetForFileDrop, replaceEventListener, vramReleaseReachedTarget } = await import(`data:text/javascript;base64,${encoded}`);
+const { availableReferenceTags, comfyVramIsAlreadyEmpty, copyTextToClipboard, createSessionId, fileCountFromDataTransfer, insertReferenceAtCaret, isChoiceMenuInteraction, isGuideMenuInteraction, isRuntimeMenuInteraction, moveOntoTarget, replacementTargetForFileDrop, replaceEventListener, vramReleaseReachedTarget } = await import(`data:text/javascript;base64,${encoded}`);
 const responseSource = await readFile(new URL("../web/api/response.js", import.meta.url), "utf8");
 const responseEncoded = Buffer.from(responseSource).toString("base64");
 const { readApiResponse } = await import(`data:text/javascript;base64,${responseEncoded}`);
@@ -224,6 +225,41 @@ test("createSessionId falls back to a valid UUID v4", () => {
 test("createSessionId preserves native randomUUID when available", () => {
   const expected = "11111111-2222-4333-8444-555555555555";
   assert.equal(createSessionId({ randomUUID: () => expected }), expected);
+});
+
+test("text copy uses the async clipboard where available", async () => {
+  const calls = [];
+  const clipboard = { async writeText(text) { calls.push(text); } };
+  await copyTextToClipboard("prompt", { clipboard });
+  assert.deepEqual(calls, ["prompt"]);
+});
+
+test("HTTP text copy selects the full prompt and restores focus even when copying fails", async (t) => {
+  const window = new Window({ url: "http://pi:7777/" });
+  t.after(() => window.close());
+  const { document } = window;
+  const button = document.createElement("button");
+  document.body.append(button);
+  button.focus();
+
+  const text = "第一行\nSecond line";
+  let allowed = true;
+  document.execCommand = (command) => {
+    assert.equal(command, "copy");
+    const field = document.querySelector("textarea");
+    assert.equal(field.value.slice(field.selectionStart, field.selectionEnd), text);
+    return allowed;
+  };
+
+  const options = { clipboard: null, document };
+  await copyTextToClipboard(text, options);
+  assert.equal(document.activeElement, button);
+  assert.equal(document.querySelector("textarea"), null);
+
+  allowed = false;
+  await assert.rejects(copyTextToClipboard(text, options), /copy it manually/);
+  assert.equal(document.activeElement, button);
+  assert.equal(document.querySelector("textarea"), null);
 });
 
 test("VRAM handoff targets only Writer-managed Direct and retained Ollama models", () => {

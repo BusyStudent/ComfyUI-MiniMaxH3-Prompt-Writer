@@ -13,6 +13,31 @@ export function createSessionId(cryptoObject = globalThis.crypto) {
   return `${hex.slice(0, 4).join("")}-${hex.slice(4, 6).join("")}-${hex.slice(6, 8).join("")}-${hex.slice(8, 10).join("")}-${hex.slice(10).join("")}`;
 }
 
+export async function copyTextToClipboard(text, {
+  clipboard = globalThis.navigator?.clipboard,
+  document: doc = globalThis.document,
+} = {}) {
+  if (typeof clipboard?.writeText === "function") {
+    await clipboard.writeText(text);
+    return;
+  }
+
+  const focused = doc.activeElement;
+  const field = doc.createElement("textarea");
+  field.value = text;
+  field.readOnly = true;
+  field.tabIndex = -1;
+  Object.assign(field.style, { position: "fixed", top: "0", left: "0", opacity: "0", pointerEvents: "none" });
+  doc.body.appendChild(field);
+  try {
+    field.select();
+    if (!doc.execCommand?.("copy")) throw new Error("Select the text and copy it manually.");
+  } finally {
+    field.remove();
+    focused?.focus({ preventScroll: true });
+  }
+}
+
 export function replaceEventListener(target, type, key, listener, options) {
   let listeners = REPLACED_LISTENERS.get(target);
   if (!listeners) {
