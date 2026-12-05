@@ -1009,17 +1009,22 @@ test("media card overlays stay inside the thumbnail and below previews", () => {
 test("Actions keeps media tools ordered and explains unavailable states without hiding Compose", async () => {
   const { mediaVisualDescriptor } = await import("../web/media_visual.js");
   const markup = mainSource.slice(mainSource.indexOf('${splitMenuMarkup(icon, {label: "Actions"'), mainSource.indexOf('<p class="h3ps-section-hint"'));
-  assert.match(markup, /data-media-panel-action[\s\S]*data-open-composer[\s\S]*<hr data-compose-separator>[\s\S]*data-clear-media[\s\S]*data-clear-prompts[\s\S]*data-clear-all/);
+  assert.match(markup, /data-media-panel-action[\s\S]*data-open-image-picker[\s\S]*data-open-composer[\s\S]*<hr data-compose-separator>[\s\S]*data-clear-media[\s\S]*data-clear-prompts[\s\S]*data-clear-all/);
   assert.doesNotMatch(markup, /data-open-composer[^>]*hidden|data-compose-separator[^>]*hidden/);
   assert.match(stylesSource, /\.h3ps-clear-menu button:disabled \{ opacity: .45; cursor: default;/);
-  const panel = {}, compose = {};
+  const panel = {}, picker = {}, compose = {};
+  const controls = { "[data-media-panel-action]": panel, "[data-open-image-picker]": picker, "[data-open-composer]": compose };
   const studio = { mode: "Reference", assets: [], requestBusy: false, root: {
-    querySelector: selector => selector === "[data-media-panel-action]" ? panel : compose,
+    querySelector: selector => controls[selector],
   } };
   const controlSource = mainSource.slice(mainSource.indexOf("function referenceComposerAssets("), mainSource.indexOf("async function addComposedPicture("));
-  const sync = new Function("studio", "mediaVisualDescriptor", controlSource + ";return syncComposerControl;")(studio, mediaVisualDescriptor);
+  const imageInputSource = mainSource.match(/^function supportsImageInput\([^]*?^}/m)[0];
+  const sync = new Function("studio", "mediaVisualDescriptor", "MODES", `${controlSource}\n${imageInputSource}\nreturn syncComposerControl;`)(
+    studio, mediaVisualDescriptor, { T2VA: {}, I2VA: { limit: 1 }, FL2VA: { limit: 2 } },
+  );
   sync();
   assert.equal(panel.disabled, true); assert.equal(panel.title, "Add media first");
+  assert.equal(picker.hidden, false); assert.equal(picker.disabled, false);
   assert.equal(compose.disabled, true); assert.equal(compose.title, "Add a Picture or Video first");
   studio.assets = [{ type: "audio", mode: "Reference", content_url: "audio" }];
   sync(); assert.equal(panel.disabled, false); assert.equal(compose.disabled, true);
@@ -1029,10 +1034,12 @@ test("Actions keeps media tools ordered and explains unavailable states without 
   sync(); assert.equal(compose.disabled, false);
   studio.requestBusy = true;
   sync(); assert.equal(compose.disabled, true); assert.match(compose.title, /Wait/);
+  assert.equal(picker.disabled, true);
   studio.requestBusy = false;
   for (const mode of ["T2VA", "I2VA", "FL2VA", "Music3"]) {
     sync(mode); assert.equal(compose.disabled, true); assert.match(compose.title, /Reference/);
     assert.equal(panel.disabled, false); assert.equal(compose.hidden, undefined);
+    assert.equal(picker.hidden, mode === "T2VA" || mode === "Music3");
   }
   studio.assets = Array.from({length:9}, () => ({type:"image", mode:"Reference", content_url:"picture"}));
   sync(); assert.equal(compose.disabled, false); // The full Picture quota still permits copy and download.

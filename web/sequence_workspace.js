@@ -286,6 +286,7 @@ export function createSequenceWorkspace(host) {
     host.insert(editor,item.tag);
   }
   root.addEventListener("keydown",event=>{
+    if(event.target.closest("dialog[open]")) return;
     if(enabled && event.key==="Enter" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault(); event.stopImmediatePropagation();
       if(controller.busy) return;

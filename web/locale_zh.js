@@ -255,14 +255,21 @@ Zero crop · source aspect locked	不裁剪 · 锁定素材原始比例
 Add media first	请先添加素材
 Drop files here	将文件拖到这里
 Drop files or paste an image	拖入文件或按 Ctrl+V 粘贴图片
-Choose from ComfyUI	从 ComfyUI 选图
-ComfyUI image	ComfyUI 图片
-Add selected image	添加所选图片
+Select media	选取素材
+Choose from imported images	从已导入的图片选取
+Selected images	已选图片
+Add selected images	添加所选图片
+Search images	搜索图片
+Show more images	显示更多图片
+No matching images.	没有匹配的图片。
+Image limit reached	图片数量已达上限
+Remove a reference or paste fewer images.	请移除一张参考图或减少粘贴的图片数量。
 Current workflow	当前工作流
 Imported images	已导入的图片
 Loading ComfyUI images…	正在读取 ComfyUI 图片列表…
 No imported ComfyUI images found.	没有找到已导入的 ComfyUI 图片。
-Reading ComfyUI image…	正在读取 ComfyUI 图片…
+Reading ComfyUI images…	正在读取 ComfyUI 图片…
+Could not add the selected images.	无法添加所选图片。
 Could not list ComfyUI images.	无法获取 ComfyUI 图片列表。
 Could not read the selected ComfyUI image.	无法读取所选的 ComfyUI 图片。
 The selected file is not a supported image.	所选文件不是支持的图片格式。
@@ -826,7 +833,7 @@ export function chineseText(text) {
 }
 
 const protectedText = 'textarea, input, pre, code, svg, script, style, [contenteditable], .h3ps-editor-highlight, [data-reference-peek], .h3ps-asset-copy small, .h3ps-float-assets small, [data-ed-title], #h3ps-ed-title';
-const attributes = ["title", "aria-label", "placeholder", "alt", "aria-valuetext", "label"];
+const attributes = ["title", "aria-label", "placeholder", "alt", "aria-valuetext"];
 
 export function localizeChinese(root) {
   const view = root.ownerDocument.defaultView;

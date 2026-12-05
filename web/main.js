@@ -9,7 +9,7 @@ import { createSequenceWorkspace } from "./sequence_workspace.js";
 import { generateSequence, cancelSequence } from "./api/sequence.js";
 import { app } from "/scripts/app.js";
 import { api } from "/scripts/api.js";
-import { bindComfyImagePicker, pastedImageFiles } from "./comfy_images.js";
+import { createComfyImagePicker, pastedImageFiles } from "./comfy_images.js";
 import { selectProjector, cancel, clearMedia, diagnoseGGUFRuntime, disconnectApiProvider, freeComfyVram, generate, getApiProviderModels, getApiProviderPresets, getGuides, getModels, getOllamaStatus, getStatus, getSystemPrompt, probeApiProvider, probeExternalServer, refine, removeMedia, reorderMedia, unloadModel, uploadMedia } from "./api/h3studio.js";
 import { comfyVramIsAlreadyEmpty, copyTextToClipboard, createSessionId, fileCountFromDataTransfer, insertReferenceAtCaret, isChoiceMenuInteraction, isGuideMenuInteraction, isRuntimeMenuInteraction, moveOntoTarget, replacementTargetForFileDrop, replaceEventListener, vramReleaseReachedTarget } from "./compat.js";
 import { generateModelSummaryMarkup, settingsMarkup } from "./settings.js";
@@ -55,6 +55,7 @@ const vramHandoffCoordinator = createVramHandoffCoordinator();
 const INSTALLATION_GUIDE_URL = "https://github.com/duckyshell/ComfyUI-MiniMaxH3-Prompt-Writer/blob/main/docs/INSTALLATION.md";
 const TROUBLESHOOTING_GUIDE_URL = "https://github.com/duckyshell/ComfyUI-MiniMaxH3-Prompt-Writer/blob/main/docs/TROUBLESHOOTING.md";
 const MUSIC3_GUIDE_URL = "https://github.com/MiniMax-AI/MiniMax-Music3/tree/main/skills/music-caption-rewriter";
+const H3_IMAGE_LIMIT = 16;
 
 const MODES = {
   T2VA: {
@@ -447,6 +448,11 @@ function syncComposerControl(mode = studio.mode) {
     panel.disabled = !studio.assets.some(asset => ["image", "video", "audio"].includes(asset.type) && asset.content_url);
     panel.title = panel.disabled ? "Add media first" : "Open Media panel";
   }
+  const imagePicker = studio.root.querySelector("[data-open-image-picker]");
+  if (imagePicker) {
+    imagePicker.hidden = !supportsImageInput(mode);
+    imagePicker.disabled = studio.requestBusy;
+  }
   const button = studio.root.querySelector("[data-open-composer]");
   if (!button) return;
   const sources = mode === "Reference" ? referenceComposerAssets() : [];
@@ -501,7 +507,7 @@ function renderImageInput() {
   const assets = studio.assets.filter(asset => asset.mode === "H3Image");
   const editing = studio.imageTask === "edit";
   const media = studio.root.querySelector("[data-image-media]");
-  media.innerHTML = assetGrid(assets, assets, true, assets.length < 16, "Add image", "Drop files or paste an image");
+  media.innerHTML = assetGrid(assets, assets, true, assets.length < H3_IMAGE_LIMIT, "Add image", "Drop files or paste an image");
   studio.root.querySelectorAll("[data-image-task]").forEach(button => {
     const selected = button.dataset.imageTask === studio.imageTask;
     button.classList.toggle("is-active", selected);
@@ -519,18 +525,47 @@ function renderImageInput() {
   bindMediaActions("H3Image", media, media);
 }
 
-function isImageWorkspaceOpen() {
-  return studio.mode === "H3Image" && studio.root.classList.contains("is-open")
-    && !studio.root.classList.contains("is-settings-open") && !studio.root.querySelector(".h3ps-modal").inert;
+function supportsImageInput(mode) {
+  return mode === "Reference" || mode === "H3Image" || Boolean(MODES[mode]?.limit);
+}
+
+function currentImageInputMode() {
+  const mode = studio.sequence?.mediaMode(studio.mode) ?? studio.mode;
+  return supportsImageInput(mode) ? mode : null;
+}
+
+function remainingImageSlots(mode) {
+  const assets = studio.assets.filter(asset => asset.mode === mode);
+  if (mode === "Reference") return Math.max(0, Math.min(9 - assets.filter(asset => asset.type === "image").length, 12 - assets.length));
+  return Math.max(0, (mode === "H3Image" ? H3_IMAGE_LIMIT : MODES[mode].limit) - assets.length);
+}
+
+function openImagePicker() {
+  const mode = currentImageInputMode();
+  if (!mode || studio.requestBusy) return;
+  setClearMenuOpen(false);
+  studio.comfyImagePicker.open({
+    trigger: studio.root.querySelector("[data-actions-menu-toggle]"),
+    getCapacity: () => remainingImageSlots(mode),
+    upload: (files, onError) => currentImageInputMode() === mode && uploadFiles(mode, files, null, { onError, revealImages: true }),
+  });
 }
 
 function pasteImageInput(event) {
-  if (!isImageWorkspaceOpen() || (!studio.root.contains(event.target) && event.target !== document.body)) return;
+  if (!studio.root.classList.contains("is-open") || studio.root.classList.contains("is-settings-open")
+    || studio.root.querySelector(".h3ps-modal").inert || (!studio.root.contains(event.target) && event.target !== document.body)) return;
+  const mode = currentImageInputMode();
+  if (!mode) return;
   const files = pastedImageFiles(event.clipboardData);
   if (!files.length) return;
   event.preventDefault();
   event.stopPropagation();
-  uploadFiles("H3Image", files);
+  if (studio.requestBusy) return;
+  if (files.length > remainingImageSlots(mode)) {
+    showToast("Image limit reached", "Remove a reference or paste fewer images.");
+    return;
+  }
+  uploadFiles(mode, files, null, { revealImages: true });
 }
 
 function renderMedia(mode) {
@@ -576,7 +611,8 @@ function renderMedia(mode) {
       </div>` : "";
     const addLabel = !isReference || filter === "image" ? "Add image" : filter === "video" ? "Add video" : filter === "audio" ? "Add audio" : "Add media";
     const canAdd = isReference || assets.length < data.limit;
-    media.innerHTML = filters + assetGrid(assets, visibleAssets, isReference, canAdd, addLabel);
+    const addHint = filter === "video" || filter === "audio" ? undefined : "Drop files or paste an image";
+    media.innerHTML = filters + assetGrid(assets, visibleAssets, isReference, canAdd, addLabel, addHint);
   }
   notifyMediaCompatibility();
   bindMediaActions(mode);
@@ -802,12 +838,12 @@ function chooseMedia(mode, replaceAssetId = null) {
   input.click();
 }
 
-async function uploadFiles(mode, files, replaceAssetId = null) {
-  if (!files.length || studio.requestBusy) return;
+async function uploadFiles(mode, files, replaceAssetId = null, { onError = showToast, revealImages = false } = {}) {
+  if (!files.length || studio.requestBusy) return false;
   const existing = studio.assets.filter((asset) => asset.mode === mode);
-  if (mode !== "Reference" && !replaceAssetId && existing.length + files.length > (mode === "H3Image" ? 16 : MODES[mode].limit)) {
-    showToast("Image limit reached", mode === "H3Image" ? "Use up to 16 images. Remove a picture or select fewer files." : "Use Replace on the existing image.");
-    return;
+  if (mode !== "Reference" && !replaceAssetId && existing.length + files.length > (mode === "H3Image" ? H3_IMAGE_LIMIT : MODES[mode].limit)) {
+    onError("Image limit reached", mode === "H3Image" ? "Use up to 16 images. Remove a picture or select fewer files." : "Use Replace on the existing image.");
+    return false;
   }
   showToast("Processing media", mode === "H3Image" ? "Preparing image preview…" : "Creating previews and the ordered contact sheet…");
   const previousAssets = [...studio.assets];
@@ -817,6 +853,7 @@ async function uploadFiles(mode, files, replaceAssetId = null) {
     hideToast();
     if (replaceAssetId) acceptMediaAssets(result.assets);
     else studio.assets = [...studio.assets, ...result.assets];
+    if (revealImages && mode === "Reference" && ["video", "audio"].includes(studio.mediaFilter)) studio.mediaFilter = "image";
     if (audioWasAdded(previousAssets, studio.assets)) {
       showToast(
         "Audio added",
@@ -827,9 +864,11 @@ async function uploadFiles(mode, files, replaceAssetId = null) {
       );
     }
     renderMedia(studio.mode);
+    return true;
   } catch (error) {
     renderMedia(studio.mode);
-    showToast(error.code || "Upload failed", error.message, error.details);
+    onError(error.code || "Upload failed", error.message, error.details);
+    return false;
   }
 }
 
@@ -1107,8 +1146,6 @@ function syncWorkspace() {
   studio.root.querySelector("[data-image-modes]").hidden = !image;
   studio.root.querySelector("[data-video-inputs]").hidden = music || image;
   studio.root.querySelector("[data-image-inputs]").hidden = !image;
-  const imagePicker = studio.root.querySelector("[data-comfy-image-picker]");
-  if (!image && imagePicker) imagePicker.open = false;
   const actions = studio.root.querySelector(image ? "[data-image-inputs] .h3ps-section-heading" : "[data-video-inputs] .h3ps-section-actions");
   actions.append(studio.root.querySelector("[data-clear-control]"));
   studio.root.querySelectorAll("[data-draft-save], [data-draft-load], [data-draft-separator]").forEach(item => { item.hidden = image; });
@@ -2590,8 +2627,6 @@ function setSettingsOpen(open) {
   studio.root.querySelectorAll("[data-generate-view]").forEach((element) => { element.hidden = open; });
   studio.root.querySelector("[data-open-settings-header]").hidden = open;
   studio.root.classList.toggle("is-settings-open", open);
-  const imagePicker = studio.root.querySelector("[data-comfy-image-picker]");
-  if (open && imagePicker) imagePicker.open = false;
   placeImageSystemEditor(open);
   if (open) {
     if (selectedProvider) studio.settingsProvider = selectedProvider;
@@ -3317,6 +3352,7 @@ function createStudio() {
               <div class="h3ps-clear-control" data-clear-control>
                 ${splitMenuMarkup(icon, {label: "Actions", primary: "data-actions-menu-toggle", toggle: "data-clear-menu-toggle", menu: "data-clear-menu", ariaLabel: "Media actions", contents: `
                   ${supportsWorkflowMedia() ? `<button type="button" data-open-floating-media data-media-panel-action disabled title="Add media first"><strong>Media panel</strong><small>ADD TO WORKFLOW</small></button>` : ""}
+                  ${HOST_CAPABILITIES.workflowMedia ? `<button type="button" data-open-image-picker aria-haspopup="dialog" hidden><strong>Select media</strong><small>Choose from imported images</small></button>` : ""}
                   <button type="button" data-open-composer disabled><strong>Compose</strong><small>Create collage</small></button>
                   <hr data-compose-separator>
                   <button type="button" data-draft-save><strong>Save text draft</strong><small>Download JSON</small></button>
@@ -3350,15 +3386,6 @@ function createStudio() {
             <div class="h3ps-section-heading"><span><small>Media</small><strong>Reference images</strong></span></div>
             <p class="h3ps-section-hint" data-image-hint></p>
             <div class="h3ps-media" data-image-media></div>
-            <details class="h3ps-comfy-image-picker" data-comfy-image-picker hidden>
-              <summary>Choose from ComfyUI</summary>
-              <div class="h3ps-comfy-image-controls">
-                <img alt="" hidden>
-                <select aria-label="ComfyUI image" disabled></select>
-                <button type="button" class="h3ps-text-button" disabled>Add selected image</button>
-              </div>
-              <small role="status"></small>
-            </details>
             <label class="h3ps-brief">
               <span><strong>Creative brief</strong></span>
               <textarea spellcheck="true" data-image-brief></textarea>
@@ -3474,6 +3501,24 @@ function createStudio() {
       <div class="h3ps-other-models-catalog" data-other-models-catalog></div>
     </section>
 
+    ${HOST_CAPABILITIES.workflowMedia ? `<dialog class="h3ps-image-picker" aria-labelledby="h3ps-image-picker-title" data-comfy-image-picker>
+      <header><h2 id="h3ps-image-picker-title">Select media</h2><button type="button" class="h3ps-icon-button" aria-label="Close" data-image-picker-close>${icon("close", 17)}</button></header>
+      <div class="h3ps-image-picker-body">
+        <div class="h3ps-image-picker-list">
+          <input type="search" placeholder="Search images" aria-label="Search images" data-image-picker-search>
+          <div class="h3ps-image-picker-scroll">
+            <div data-image-picker-gallery></div>
+            <button type="button" class="h3ps-text-button" data-image-picker-more hidden>Show more images</button>
+          </div>
+        </div>
+        <figure class="h3ps-image-picker-preview" hidden>
+          <img alt="">
+          <figcaption><strong></strong><small></small></figcaption>
+        </figure>
+      </div>
+      <footer><span role="status"></span><span data-image-picker-count aria-label="Selected images"></span><button type="button" class="h3ps-primary-button" data-image-picker-add disabled>Add selected images</button></footer>
+    </dialog>` : ""}
+
     <div class="h3ps-toast" role="status" aria-live="polite" aria-atomic="true" data-h3ps-toast><span class="h3ps-toast-icon">${icon("info", 17)}</span><span><strong data-toast-title>Notice</strong><span data-toast-message></span><button type="button" class="h3ps-toast-action" data-toast-action hidden></button><details data-toast-details hidden><summary>Technical details</summary><pre></pre></details></span></div>`;
   document.body.appendChild(root);
   localizeChinese(root);
@@ -3481,15 +3526,6 @@ function createStudio() {
   studio = { root, ...createStudioState({ sessionId: createSessionId(), storage: localStorage }) };
   root.querySelector("[data-comfy-memory-action]").hidden = !HOST_CAPABILITIES.comfyMemory;
   document.addEventListener("paste", pasteImageInput, true);
-  if (HOST_CAPABILITIES.workflowMedia) {
-    const picker = root.querySelector("[data-comfy-image-picker]");
-    picker.hidden = false;
-    bindComfyImagePicker(picker, {
-      api, getGraph: () => app.canvas?.graph || app.graph,
-      canImport: () => isImageWorkspaceOpen() && !studio.requestBusy,
-      upload: files => uploadFiles("H3Image", files),
-    });
-  }
   if (!HOST_CAPABILITIES.windowed) {
     studio.fullscreen = true;
     root.querySelectorAll("[data-close-studio], [data-fullscreen-toggle]").forEach(control => { control.hidden = true; });
@@ -3500,6 +3536,13 @@ function createStudio() {
     if (open) modal.removeAttribute("aria-modal");
     else if (root.classList.contains("is-open")) modal.setAttribute("aria-modal", "true");
   };
+  if (HOST_CAPABILITIES.workflowMedia) {
+    studio.comfyImagePicker = createComfyImagePicker(root.querySelector("[data-comfy-image-picker]"), {
+      api, getGraph: () => app.canvas?.graph || app.graph,
+      onOpenChange: open => { if (root.classList.contains("is-open")) onMediaToolOpenChange(open); },
+    });
+    root.querySelector("[data-open-image-picker]").addEventListener("click", openImagePicker);
+  }
   const mediaToolUnavailable = (message) => showToast("Media tool unavailable", message);
   studio.mediaComposer = createLazyMediaTool(root, async () => {
     const { createMediaComposer } = await import("./media_composer.js");
@@ -4165,9 +4208,8 @@ function closeStudio() {
   const modal = studio.root.querySelector(".h3ps-modal");
   if (studio.mediaEditor?.close() === false) return false;
   if (studio.mediaComposer?.close() === false) return false;
+  if (studio.comfyImagePicker?.close() === false) return false;
   studio.sequence?.leave();
-  const imagePicker = studio.root.querySelector("[data-comfy-image-picker]");
-  if (imagePicker) imagePicker.open = false;
   studioFocusEpoch++;
   setSettingsOpen(false);
   setOtherModelsPopover(false);
@@ -4303,6 +4345,7 @@ function installLauncher() {
 
 document.addEventListener("keydown", (event) => {
   if (!studio?.root.classList.contains("is-open")) return;
+  if (studio.comfyImagePicker?.isOpen) return;
   const openComposer = studio.root.querySelector(".h3ps-composer.is-open");
   const openEditor = studio.root.querySelector(".h3ps-media-editor.is-open");
   if (event.key === "Tab") {

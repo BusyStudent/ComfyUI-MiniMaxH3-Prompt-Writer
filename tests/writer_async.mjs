@@ -43,6 +43,45 @@ test("upload completion renders the current mode, including replacement", async 
   }
 });
 
+test("image paste routes to each image-capable mode and the Sequence media store", () => {
+  const calls = [];
+  const modal = { inert: false };
+  const studio = { mode: "Reference", assets: [], root: {
+    classList: { contains: name => name === "is-open" },
+    querySelector: () => modal,
+    contains: () => true,
+  } };
+  const api = controller(["supportsImageInput", "currentImageInputMode", "remainingImageSlots", "pasteImageInput"], {
+    studio, MODES: { I2VA: { limit: 1 }, FL2VA: { limit: 2 }, L2VA: { limit: 1 }, T2VA: {} },
+    H3_IMAGE_LIMIT: 16, pastedImageFiles: clipboard => clipboard, uploadFiles: (mode, files) => calls.push([mode, files]),
+    showToast: (title) => calls.push(title),
+  });
+  const file = { type: "image/png" };
+  function paste(clipboardData) {
+    let handled = false;
+    api.pasteImageInput({ target: {}, clipboardData, preventDefault() { handled = true; }, stopPropagation() {} });
+    return handled;
+  }
+  for (const mode of ["Reference", "I2VA", "FL2VA", "L2VA", "H3Image"]) {
+    studio.mode = mode;
+    assert.equal(paste([file]), true);
+    assert.deepEqual(calls.pop(), [mode, [file]]);
+  }
+  for (const mode of ["T2VA", "Music3"]) {
+    studio.mode = mode;
+    assert.equal(paste([file]), false);
+  }
+  studio.sequence = { mediaMode: () => "Reference" };
+  assert.equal(paste([file]), true);
+  assert.deepEqual(calls.pop(), ["Reference", [file]]);
+  assert.equal(paste([]), false);
+  studio.assets = Array.from({ length: 9 }, () => ({ mode: "Reference", type: "image" }));
+  assert.equal(paste([file]), true);
+  assert.deepEqual(calls, ["Image limit reached"]);
+  modal.inert = true;
+  assert.equal(paste([file]), false);
+});
+
 test("Clear everything does not clear another mode or newer input", async () => {
   for (const changeMode of [false, true]) {
     const pending = deferred();
