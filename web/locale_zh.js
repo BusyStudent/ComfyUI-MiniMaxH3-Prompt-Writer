@@ -254,6 +254,18 @@ Compose a new Picture	创建拼图参考图
 Zero crop · source aspect locked	不裁剪 · 锁定素材原始比例
 Add media first	请先添加素材
 Drop files here	将文件拖到这里
+Drop files or paste an image	拖入文件或按 Ctrl+V 粘贴图片
+Choose from ComfyUI	从 ComfyUI 选图
+ComfyUI image	ComfyUI 图片
+Add selected image	添加所选图片
+Current workflow	当前工作流
+Imported images	已导入的图片
+Loading ComfyUI images…	正在读取 ComfyUI 图片列表…
+No imported ComfyUI images found.	没有找到已导入的 ComfyUI 图片。
+Reading ComfyUI image…	正在读取 ComfyUI 图片…
+Could not list ComfyUI images.	无法获取 ComfyUI 图片列表。
+Could not read the selected ComfyUI image.	无法读取所选的 ComfyUI 图片。
+The selected file is not a supported image.	所选文件不是支持的图片格式。
 Add media in Prompt Writer to use it here.	先在提示词助手中添加素材，即可在这里使用。
 Prompt Writer media	提示词助手素材
 Open Prompt Writer	打开提示词助手
@@ -814,7 +826,7 @@ export function chineseText(text) {
 }
 
 const protectedText = 'textarea, input, pre, code, svg, script, style, [contenteditable], .h3ps-editor-highlight, [data-reference-peek], .h3ps-asset-copy small, .h3ps-float-assets small, [data-ed-title], #h3ps-ed-title';
-const attributes = ["title", "aria-label", "placeholder", "alt", "aria-valuetext"];
+const attributes = ["title", "aria-label", "placeholder", "alt", "aria-valuetext", "label"];
 
 export function localizeChinese(root) {
   const view = root.ownerDocument.defaultView;

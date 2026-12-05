@@ -55,3 +55,9 @@
 .h3ps-empty-drop:hover { border-color: rgba(232,97,60,.42); }
 .h3ps-empty-icon { display: grid; place-items: center; width: calc(31px * var(--h3ps-interface-scale)); height: calc(31px * var(--h3ps-interface-scale)); margin-bottom: 7px; border-radius: 8px; background: rgba(232,97,60,.1); color: var(--h3ps-accent); }
 .h3ps-empty-drop strong { font-size: var(--h3ps-font-body-sm); }.h3ps-empty-drop small { margin-top: 2px; color: var(--h3ps-muted); font-size: var(--h3ps-font-label); }
+
+.h3ps-comfy-image-picker { margin: 8px 0 14px; color: var(--h3ps-muted); font-size: var(--h3ps-font-control-sm); }
+.h3ps-comfy-image-picker summary { width: fit-content; color: var(--h3ps-text); cursor: pointer; }
+.h3ps-comfy-image-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 3px; }
+.h3ps-comfy-image-controls img { width: 56px; height: 44px; border-radius: 5px; background: var(--h3ps-bg); object-fit: contain; }
+.h3ps-comfy-image-controls select { flex: 1 1 12em; min-width: 0; padding: 6px; border: 1px solid var(--h3ps-border-input); border-radius: 6px; background: var(--h3ps-surface-2); color: var(--h3ps-text); font: inherit; }

@@ -19,6 +19,7 @@ import "./editor_geometry.mjs";
 import "./editor_interactions.mjs";
 import "./media_tools.mjs";
 import "./workflow_media.mjs";
+import "./comfy_images.mjs";
 import "./floating_media.mjs";
 
 const source = await readFile(new URL("../web/compat.js", import.meta.url), "utf8");
